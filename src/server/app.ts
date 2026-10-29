@@ -11,8 +11,9 @@ import { ProductionService } from '../production/service.js';
 import { registerProduction } from './production.js';
 import { registerM2 } from './m2.js';
 import type { M2Service } from '../production/m2.js';
+import { registerDesktopControl, type DesktopControl } from './desktop.js';
 
-interface Options { repo: Repository; workflow: Workflow; characters?: CharacterService; m2?: M2Service; dataRoot: string; staticRoot?: string; publicConfig: Record<string, unknown>; }
+interface Options { repo: Repository; workflow: Workflow; characters?: CharacterService; m2?: M2Service; dataRoot: string; staticRoot?: string; publicConfig: Record<string, unknown>; desktop?: DesktopControl; }
 const revision = z.object({ revision: z.number().int().nonnegative() });
 export async function createApp(o: Options) {
   const app = Fastify({ logger: false, bodyLimit: 256 * 1024 });
@@ -31,6 +32,7 @@ export async function createApp(o: Options) {
   });
   app.get('/api/config', async () => o.publicConfig);
   app.get('/api/health', async () => ({ status: 'ok' }));
+  if (o.desktop) registerDesktopControl(app, o.repo, o.desktop);
   app.get('/api/projects', async () => o.repo.listProjects());
   app.post('/api/projects', async (req, reply) => { const input = z.object({ story: z.string().trim().min(1).max(20000), workflowVersion: z.union([z.literal(1), z.literal(2)]).optional() }).parse(req.body); return reply.code(201).send(o.repo.createProject(input.story, input.workflowVersion === 1 ? undefined : input.workflowVersion === 2 || o.characters ? 2 : undefined)); });
   const param = (req: { params: unknown }) => z.object({ id: z.string().min(1).max(100) }).parse(req.params).id;

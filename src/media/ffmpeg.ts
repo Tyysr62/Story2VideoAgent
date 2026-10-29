@@ -16,7 +16,7 @@ export interface Composer { compose(inputs: string[], output: string, options?: 
 export const COMPOSE_PARAMETERS = { version: 'audio-v2.1', width: 1280, height: 720, fps: 24, audio: 'aac', sampleRate: 48000, channels: 2 } as const;
 export class MissingAudioTrack extends AppError { constructor() { super(502, '云端片段没有音轨，未满足分镜声音要求；原片已保留，请核实后手动重试，不会自动重新扣费'); } }
 async function ffmpeg(args: string[], timeoutMs = 120000, level = 'error'): Promise<string> {
-  const executable = process.env.FFMPEG_PATH || ffmpegPath;
+  const executable = process.env.FFMPEG_PATH || (typeof ffmpegPath === 'string' ? ffmpegPath : null);
   if (!executable) return Promise.reject(new Error('FFmpeg 可执行文件不可用'));
   return new Promise((resolve, reject) => {
     const child = spawn(executable, ['-hide_banner', '-loglevel', level, '-y', ...args], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
