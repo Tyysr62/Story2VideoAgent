@@ -24,7 +24,7 @@ test('desktop status and stop require the exact local token', async () => {
 
 test('idle stop closes admission immediately and schedules shutdown after the response', async () => {
   const { app, headers, stop } = await setup();
-  expect((await app.inject({ url: '/api/desktop/status', headers })).json()).toEqual({ status: 'ok', busy: false });
+  expect((await app.inject({ url: '/api/desktop/status', headers })).json()).toEqual({ status: 'ok', busy: false, mode: 'live' });
   expect((await app.inject({ url: '/api/desktop/stop', method: 'POST', headers })).statusCode).toBe(200);
   expect((await app.inject({ url: '/probe' })).statusCode).toBe(503);
   await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce());

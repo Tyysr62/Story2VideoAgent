@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import type { Repository } from '../storage/repository.js';
 
-export interface DesktopControl { token: string; stop(): unknown; }
+export interface DesktopControl { token: string; mode?: 'demo' | 'live'; stop(): unknown; }
 export function registerDesktopControl(app: FastifyInstance, repo: Repository, control: DesktopControl) {
   if (control.token.length < 32) throw new Error('Desktop control token is too short');
   let closing = false;
@@ -18,7 +18,7 @@ export function registerDesktopControl(app: FastifyInstance, repo: Repository, c
     || repo.production.list(project.id).some(entry => entry.status === 'running'));
   app.get('/api/desktop/status', async (req, reply) => {
     if (!authorize(req, reply)) return;
-    return { status: 'ok', busy: busy() };
+    return { status: 'ok', busy: busy(), mode: control.mode ?? 'live' };
   });
   app.post('/api/desktop/stop', async (req, reply) => {
     if (!authorize(req, reply)) return;

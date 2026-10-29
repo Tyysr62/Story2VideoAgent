@@ -14,6 +14,8 @@ M2.1：分镜增加**角色台词、画外旁白、环境声与静音模式**，
 
 ## 快速启动
 
+Windows 用户可使用 EXE 安装版，内置 Node.js、依赖和 FFmpeg，首次启动填写本地配置即可打开浏览器工作室；配置、生产库和素材保存在用户目录，升级与卸载保留。安装文件在本地 `release/windows-x64/` 构建输出，未自动上传 GitHub Release。详见 [Windows 安装与重建说明](docs/windows-installation.md)。
+
 ```powershell
 git clone https://github.com/Tyysr62/Story2VideoAgent.git
 cd Story2VideoAgent

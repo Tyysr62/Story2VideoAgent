@@ -1,0 +1,26 @@
+Story2VideoAgent uses separately licensed third-party components.
+
+Node.js: bundled version is recorded in manifest.json. Its license and included
+third-party notices are in node-LICENSE.txt. https://nodejs.org/
+
+JavaScript dependencies and Windows native modules: production npm packages
+are retained in app/node_modules with their original package metadata and
+license files. Versions are fixed by package-lock.json in the source repository.
+
+FFmpeg binary: ffmpeg-static 5.3.0 supplies Gyan's 6.1.1 essentials Windows build.
+This binary is GPL v3, including enabled GPL components such as libx264.
+Read ffmpeg-ffmpeg.exe.LICENSE and ffmpeg-ffmpeg.exe.README for the exact license,
+build configuration, upstream commit and dependency versions. ffmpeg-LICENSE
+is the ffmpeg-static package license. Do not mistake the application MIT license
+for the license of this separate executable.
+
+Binary provenance: https://github.com/eugeneware/ffmpeg-static/releases/tag/b6.1.1
+FFmpeg source at the recorded build commit:
+https://github.com/FFmpeg/FFmpeg/commit/e38092ef93
+Build provider and source information: https://www.gyan.dev/ffmpeg/builds/
+Source/build configuration for dependent libraries: see the complete version
+list in ffmpeg-ffmpeg.exe.README and their respective upstream source projects.
+
+Public binary releases must also provide the corresponding third-party source
+and build information as required by each bundled component's license. This
+notice is not a substitute for the applicable license text or source delivery.

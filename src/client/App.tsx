@@ -12,7 +12,7 @@ import { AudioEditor, VoiceProfiles } from './AudioEditor.js';
 
 type Asset = Omit<Artifact, 'path'> & { url: string };
 type Detail = { project: Project; jobs: Job[]; artifacts: Asset[]; events: ProjectEvent[]; characterLibrary?: CharacterLibrary; portraitJobs?: PortraitJob[] };
-type Config = { plannerConfigured: boolean; mediaConfigured: boolean; simulated: boolean; plannerModel: string; imageModel: string; imageResolution: string; videoModel: string; resolution: string; m2Enabled?: boolean };
+type Config = { plannerConfigured: boolean; mediaConfigured: boolean; simulated: boolean; plannerModel: string; imageModel: string; imageResolution: string; videoModel: string; resolution: string; m2Enabled?: boolean; desktopMode?: boolean };
 type Estimate = { videoUsd: number | null; imageUsd: number | null; seconds: number; checkedAt?: string; note?: string; simulated?: boolean };
 const statuses: Record<string, string> = { draft: '草稿', planning: '规划中', awaiting_approval: '待确认', approved: '已确认', generating: '生成中', ready: '已成片', failed: '执行失败', queued: '等待', running: '执行中', succeeded: '完成', unknown: '状态待核实' };
 const kinds: Record<string, string> = { image: '图像', video: '视频', compose: '成片' };
@@ -70,7 +70,7 @@ export function App() {
       <header className="topbar"><span>创作工作室 <span className="slash">/</span> {project ? '故事分镜' : '新建故事'}</span><span className="connection"><i className="dot ready"/>{config?.simulated ? '离线演示' : 'OpenRouter API'}</span></header>
       <div className="workspace">
         {config?.simulated && <div className="notice demo">离线联调模式：分镜由固定脚本返回，画面是测试色卡，有声镜头使用测试音，均非真实 AI 生成或配音。</div>}
-        {config && (!config.plannerConfigured || !config.mediaConfigured) && <div className="notice">尚未配置 API 密钥。请在项目的 <code>.env.local</code> 中填写 <code>OPENROUTER_API_KEY</code>，然后重启服务。密钥只保留在本地。</div>}
+        {config && (!config.plannerConfigured || !config.mediaConfigured) && <div className="notice">尚未配置 API 密钥。{config.desktopMode ? <>请从开始菜单的“打开配置”编辑本地 <code>.env.local</code>，填写导演与媒体生成所需密钥；保存后停止服务并重新启动。</> : <>请在项目的 <code>.env.local</code> 中填写 <code>DEEPSEEK_API_KEY</code> / <code>OPENROUTER_API_KEY</code>，然后重启服务。</>}密钥只保留在本地。</div>}
         {error && <div className="notice error" role="alert">{error}<button onClick={() => setError('')} aria-label="关闭错误">×</button></div>}
         {!project ? <section className="intro">
           <div className="section-kicker">FROM A SPARK TO A STORY</div>

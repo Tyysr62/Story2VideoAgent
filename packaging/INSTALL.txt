@@ -1,0 +1,43 @@
+Story2VideoAgent - Windows x64
+
+安装与使用：
+1. 安装完成后启动程序，首次会用记事本打开新建的本地配置文件。
+2. 填写 DeepSeek、OpenRouter 密钥及 OSS/S3 配置，保存后再次启动。
+3. 程序自动打开浏览器，开始菜单提供“打开配置”和“停止服务”。
+4. 修改配置后，先在没有生成任务时停止服务，再启动以加载新配置。
+5. 关闭网页不会停止后台；升级或卸载前请先停止服务。
+
+配置、数据库和素材默认存于 %LOCALAPPDATA%\Story2VideoAgent。
+升级或卸载不删除这些内容；安装包不含任何现有用户密钥或作品。
+不需要另装 Node.js、npm 或 FFmpeg；模型生成仍需要可用的网络 API。
+这是未做代码签名的本地构建。
+
+English instructions:
+
+1. Install and launch Story2VideoAgent from the Start menu.
+2. The first launch opens a NEW, empty local configuration in Notepad.
+   Fill DEEPSEEK_API_KEY, OPENROUTER_API_KEY and your OSS/S3 settings.
+   Save the file, then launch Story2VideoAgent again.
+3. The application opens in your default browser. Node.js and FFmpeg are included.
+
+User configuration: %LOCALAPPDATA%\Story2VideoAgent\.env.local
+Projects and media: %LOCALAPPDATA%\Story2VideoAgent\data
+Diagnostics:        %LOCALAPPDATA%\Story2VideoAgent\logs\server.log
+
+Start menu shortcuts:
+  Story2VideoAgent: start service / open the existing instance
+  Configure Story2VideoAgent: edit the local configuration
+  Stop Story2VideoAgent: safely stop the service when no jobs are active
+
+Closing a browser tab does NOT stop ongoing generation.
+After changing configuration, stop the idle service and launch it again.
+Stop the service before upgrading or uninstalling.
+Upgrades and uninstall preserve user configuration, projects and media.
+
+Model generation requires network access and your own API account/credits.
+No user credentials or previously generated projects are in this installer.
+The optional --demo flag uses labelled offline test media, NOT an AI model.
+
+This local build is unsigned. Source and build instructions:
+https://github.com/Tyysr62/Story2VideoAgent
+Third-party licenses and FFmpeg build/source information: licenses\
