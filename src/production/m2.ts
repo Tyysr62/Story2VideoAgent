@@ -11,7 +11,7 @@ import { inspectMedia, MissingAudioTrack, COMPOSE_PARAMETERS, type Composer, typ
 import { ProviderFailed, UncertainSubmission } from '../media/openrouter.js';
 import { ProductionService, publicEntry } from './service.js';
 import type { ProductionEntry } from './store.js';
-import { compileVideoPrompt, VIDEO_PROMPT_VERSION } from '../media/video-prompt.js';
+import { archivedFramePromptV21, compileVideoPrompt, VIDEO_PROMPT_VERSION } from '../media/video-prompt.js';
 import { MediaQueue } from '../media/queue.js';
 
 export interface ReferenceImage { assetId: string; path: string; mime: string; sha256: string; }
@@ -28,6 +28,14 @@ export interface FrameTransport { readonly configured: boolean; frame(entry: Pro
 export const batchSchema = z.object({ revision: z.number().int().nonnegative(), requestId: z.string().regex(/^[\w-]{1,100}$/), shotIds: z.array(z.string().min(1).max(80)).min(1).max(20).refine(v => new Set(v).size === v.length), acceptCost: z.boolean(), force: z.boolean().optional() }).strict();
 type Batch = z.input<typeof batchSchema>;
 export const fingerprint = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+// Only the sound wording changed between these two templates. Keep all other
+// settings, including the provider audio strategy, in the fingerprint.
+const PREVIOUS_PROMPT = 'story-video-v2.1';
+function previousVideoConfig(config: { model: string; parameters: Record<string, unknown> }) {
+  if (config.parameters.promptVersion !== 'story-video-v2.2') return undefined;
+  return { ...config, parameters: { ...config.parameters, promptVersion: PREVIOUS_PROMPT } };
+}
+
 export class M2Service {
   private active = new Set<Promise<unknown>>();
   readonly files: ProductionService;
@@ -58,18 +66,30 @@ export class M2Service {
       const current = Boolean(!blocked && entry?.status === 'succeeded' && entry.inputHash === inputHash && entry.file);
       const candidates = entries.filter(e => e.kind === 'keyframe' && e.shotId === shot.id && e.status === 'succeeded').map(e => ({ id: e.id, label: e.label, current: e.inputHash === inputHash }));
       const video = state.videos[shot.id] ? this.repo.production.get(id, state.videos[shot.id]) : undefined;
-      const videoHash = current && entry ? this.videoInput(id, shot.id, entry).hash : undefined;
-      const videoCurrent = Boolean(videoHash && video?.status === 'succeeded' && video.file && video.inputHash === videoHash);
+      const input = current && entry ? this.videoInput(id, shot.id, entry) : undefined;
+      const videoCurrent = !!(input && video && input.reusable(video));
       const videoCandidates = entries.filter(e => e.kind === 'video' && e.shotId === shot.id && e.status === 'succeeded' && e.file)
-        .map(e => ({ id: e.id, current: !!videoHash && e.inputHash === videoHash }));
+        .map(e => ({ id: e.id, current: !!input?.reusable(e) }));
       const latest = [...entries].reverse().find(e => e.kind === 'keyframe' && e.shotId === shot.id);
       const latestVideo = [...entries].reverse().find(e => e.kind === 'video' && e.shotId === shot.id);
-      const videoResumable = Boolean(current && entry && entries.some(e => e.kind === 'video' && e.inputHash === videoHash && e.providerTaskId && !e.providerTerminal && e.status !== 'succeeded'));
+      const videoResumable = Boolean(input && entries.some(e => e.kind === 'video' && e.inputHash === input.hash && e.providerTaskId && !e.providerTerminal && e.status !== 'succeeded'));
       return { shotId: shot.id, title: shot.title, inputHash, current, blocked, entry: entry ? publicEntry(entry) : undefined, candidates, videoCandidates, videoCurrent, videoResumable, video: video ? publicEntry(video) : undefined, error: latest && ['failed', 'unknown'].includes(latest.status) ? latest.error : undefined, videoError: latestVideo && ['failed', 'unknown'].includes(latestVideo.status) ? latestVideo.error : undefined };
     });
-    const manifestHash = fingerprint({ shots: shots.map(s => ({ id: s.shotId, inputHash: s.inputHash, selected: s.entry?.id, sha256: s.entry?.file?.sha256 })), board: p.storyboard, characters: this.repo.characters.snapshot(id).approval?.manifestHash, videoConfig: this.config('video') });
-    const complete = shots.every(s => s.current) && Boolean(this.repo.characters.snapshot(id).approval);
-    return { revision: p.revision, shots, manifestHash, approved: complete && state.approval?.hash === manifestHash, complete, imageModel: this.config('image').model, videoModel: this.config('video').model, transportConfigured: this.media.simulated || Boolean(this.transport?.configured) };
+    const approval = this.repo.characters.snapshot(id).approval;
+    const manifest = {
+      shots: shots.map(s => ({ id: s.shotId, inputHash: s.inputHash, selected: s.entry?.id, sha256: s.entry?.file?.sha256 })),
+      board: p.storyboard, characters: approval?.manifestHash
+    };
+    const videoConfig = this.config('video');
+    const manifestHash = fingerprint({ ...manifest, videoConfig });
+    const complete = shots.every(s => s.current) && !!approval;
+    const previous = previousVideoConfig(videoConfig);
+    // Retain an existing approval for a complete project only when its entire
+    // original manifest is reproducible. Never write a new approval on read.
+    const approved = complete && (state.approval?.hash === manifestHash ||
+      (!!previous && shots.every(s => s.videoCurrent) &&
+        state.approval?.hash === fingerprint({ ...manifest, videoConfig: previous })));
+    return { revision: p.revision, shots, manifestHash, approved, complete, imageModel: this.config('image').model, videoModel: this.config('video').model, transportConfigured: this.media.simulated || Boolean(this.transport?.configured) };
   }
   private ready(id: string, revision: number) { const p = this.idleProject(id); this.repo.assertRevision(p, revision); if (!this.repo.characters.snapshot(id).approval) throw new AppError(409, '请先确认角色定稿'); this.repo.characters.validateStoryboard(id, p.storyboard!, true); return p; }
   async frames(id: string, raw: Batch) {
@@ -186,7 +206,18 @@ export class M2Service {
     const p = this.project(id); const shot = p.storyboard!.shots.find(s => s.id === shotId); if (!shot || !frame.file) throw new AppError(409, '视频缺少镜头首帧');
     const config = this.config('video'); const board = { ...p.storyboard!, characters: this.repo.characters.snapshot(id).characters };
     const prompt = compileVideoPrompt(board, shot, 'first_frame');
-    return { prompt, config, shot, hash: fingerprint({ prompt, duration: shot.duration, frameId: frame.id, frameSha: frame.file.sha256, config }) };
+    const input = { duration: shot.duration, frameId: frame.id, frameSha: frame.file.sha256 };
+    const hash = fingerprint({ prompt, ...input, config });
+    const previous = previousVideoConfig(config);
+    const reusable = (clip: ProductionEntry) => {
+      if (clip.kind !== 'video' || clip.shotId !== shotId || clip.status !== 'succeeded' || !clip.file) return false;
+      if (clip.inputHash === hash) return true;
+      if (!previous || clip.parameters.promptVersion !== PREVIOUS_PROMPT ||
+          clip.model !== config.model || clip.dependencies[0] !== frame.id) return false;
+      const oldPrompt = archivedFramePromptV21(board, shot);
+      return clip.prompt === oldPrompt && clip.inputHash === fingerprint({ prompt: oldPrompt, ...input, config: previous });
+    };
+    return { prompt, config, shot, hash, reusable };
   }
   private async outputFile(path: string, mime: string) { const info = await stat(path); if (!info.size) throw new AppError(502, '生成文件为空'); const hash = createHash('sha256'); for await (const chunk of createReadStream(path)) hash.update(chunk); return { path: relative(this.root, path), mime, bytes: info.size, sha256: hash.digest('hex') }; }
   async estimateVideos(id: string, shotIds: string[]) { const p = this.project(id); const shots = shotIds.map(id => { const s = p.storyboard!.shots.find(s => s.id === id); if (!s) throw new AppError(404, '镜头不属于项目'); return s; }); const quote = this.media.estimateImageToVideo ? await this.media.estimateImageToVideo({ ...p.storyboard!, shots }) : { videoUsd: this.media.simulated ? 0 : null }; return { ...quote, shots: shots.length, simulated: this.media.simulated, note: '首帧参考视频目录估算，不适用纯文生视频单价；不含对象存储、重试和分镜费用，以实际账单为准' }; }
@@ -211,7 +242,7 @@ export class M2Service {
         const succeeded = await this.queue.batch('video', compiled, async (c, _index, stop) => {
           const state = this.repo.m2.get(id); const existing = this.repo.production.list(id).filter(e => e.kind === 'video' && e.inputHash === c.hash);
           const selected = state.videos[c.shot.id] ? this.repo.production.get(id, state.videos[c.shot.id]) : undefined;
-          if (!input.force && selected?.inputHash === c.hash && selected.status === 'succeeded') { await this.files.file(id, selected.id); return; }
+          if (!input.force && selected && c.reusable(selected)) { await this.files.file(id, selected.id); return; }
           const resuming = [...existing].reverse().find(e => e.providerTaskId && !e.providerTerminal && e.status !== 'succeeded');
           const entry = resuming ?? this.repo.production.create({ projectId: id, kind: 'video', label: `${c.shot.title} · 首帧视频`, revision: p.revision, shotId: c.shot.id, status: 'running', prompt: c.prompt, model: c.config.model, parameters: { ...c.config.parameters, duration: c.shot.duration, frame_type: 'first_frame', promptVersion: VIDEO_PROMPT_VERSION, audioMode: c.shot.audio?.mode ?? 'silent' }, dependencies: [c.frame.id], inputHash: c.hash, content: { shot: c.shot, audioProfile: p.storyboard!.audioProfile, firstFrameSha: c.frame.file!.sha256, approvalHash: manifestHash }, simulated: this.media.simulated });
           this.repo.production.update(id, entry.id, { status: 'running', error: undefined }); this.repo.event(id, 'video.started', { entryId: entry.id, shotId: c.shot.id, resuming: Boolean(resuming) });

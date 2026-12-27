@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import sharp from 'sharp';
 import { Repository } from '../src/storage/repository.js';
 import { CharacterService } from '../src/characters/service.js';
-import { M2Service, type M2Backend } from '../src/production/m2.js';
+import { M2Service, fingerprint, type M2Backend } from '../src/production/m2.js';
 import { MockMedia, FfmpegComposer } from '../src/media/ffmpeg.js';
 import { board } from './fixtures.js';
 import { UncertainSubmission } from '../src/media/openrouter.js';
@@ -258,4 +258,59 @@ test('M3 reuses a compatible clip and recomposes locally without paying for anot
   await expect(service.selectVideo(id, { ...choose, revision: 3, selectedId: previous, manifestHash: changed.manifestHash })).rejects.toThrow(/不匹配/);
   await expect(service.compose(id, 3, changed.manifestHash)).rejects.toThrow(/视频/);
   expect(calls).toHaveBeenCalledTimes(3);
+});
+
+test('v2.1 completed clips survive a template-only upgrade without re-submitting unchanged shots', async () => {
+  const { repo, service, id, backend } = await setup();
+  const board = repo.getProject(id).storyboard!;
+  for (const shot of board.shots) shot.audio = { ...silentAudio(), mode: 'ambient', ambience: '雨声' };
+  repo.saveStoryboard(id, 2, board);
+  const originalConfig = backend.generationConfig!;
+  let promptVersion = 'story-video-v2.1';
+  let audioStrategy = 'explicit';
+  backend.generationConfig = kind => kind === 'video'
+    ? { model: 'fixture-video', parameters: { resolution: '480p', audioStrategy, promptVersion } }
+    : originalConfig(kind);
+  const args = { revision: 3, shotIds: ['shot-1', 'shot-2'], acceptCost: true };
+  const { manifestHash } = await service.frames(id, { ...args, requestId: 'old-frames' });
+  await service.approve(id, 3, manifestHash);
+  const originals = await service.videos(id, { ...args, manifestHash, requestId: 'source-files' });
+  // Keep the real media files but seed historical records independently of the compatibility code.
+  const state = repo.m2.get(id);
+  for (const row of originals.shots) {
+    const shot = board.shots.find(s => s.id === row.shotId)!;
+    const frame = row.entry!;
+    const source = repo.production.get(id, row.video!.id);
+    const prompt = source.prompt!.split('声音设计（唯一发声依据）：')[0] + [
+      '声音设计（唯一发声依据）：', '仅环境声与音效，无人声、无对白、无旁白。', '无旁白。', '环境声：雨声。',
+      '音效：无额外音效。', '无配乐，不添加其他说话、哼唱或背景人声。'
+    ].join('\n');
+    const inputHash = fingerprint({ prompt, duration: shot.duration, frameId: frame.id, frameSha: frame.file!.sha256, config: service.config('video') });
+    const saved = repo.production.create({ ...source, id: 'v21-' + shot.id, prompt, inputHash, parameters: { ...source.parameters, promptVersion } });
+    state.videos[shot.id] = saved.id;
+  }
+  repo.m2.save(id, state);
+  const generate = vi.spyOn(backend, 'video');
+  promptVersion = 'story-video-v2.2';
+  const upgraded = service.view(id);
+  expect(upgraded.shots.map(s => s.videoCurrent)).toEqual([true, true]);
+  expect(upgraded.approved).toBe(true);
+  expect(upgraded.shots[0].videoCandidates).toContainEqual({ id: 'v21-shot-1', current: true });
+  expect(repo.m2.get(id).approval?.hash).toBe(manifestHash);
+  await service.compose(id, 3, upgraded.manifestHash);
+  await service.videos(id, { ...args, manifestHash: upgraded.manifestHash, requestId: 'no-charge' });
+  expect(generate).not.toHaveBeenCalled();
+  audioStrategy = 'different';
+  expect(service.view(id).approved).toBe(false);
+  expect(service.view(id).shots.some(s => s.videoCurrent)).toBe(false);
+  audioStrategy = 'explicit';
+  board.shots[0].audio!.ambience = '风声';
+  repo.saveStoryboard(id, 3, board);
+  const changed = service.view(id);
+  expect(changed.approved).toBe(false);
+  expect(changed.shots.map(s => s.videoCurrent)).toEqual([false, true]);
+  await service.approve(id, 4, changed.manifestHash);
+  await service.videos(id, { ...args, revision: 4, manifestHash: changed.manifestHash, requestId: 'one-change' });
+  expect(generate).toHaveBeenCalledTimes(1);
+  expect(repo.m2.get(id).videos['shot-2']).toBe('v21-shot-2');
 });
