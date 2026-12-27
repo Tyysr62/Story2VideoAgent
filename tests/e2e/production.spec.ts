@@ -65,6 +65,16 @@ test('M2 keyframes require role approval, retain candidates, and confirm the cur
   await expect(panel.getByRole('button', { name: '返回批量生成' })).toHaveCount(0);
   expect(submit).toEqual([[expect.any(String)]]);
   await expect(panel.getByText('视频当前可用', { exact: true })).toHaveCount(3);
+  await panel.getByRole('button', { name: '选择全部镜头视频' }).click();
+  await panel.getByRole('button', { name: '估算所选视频费用' }).click();
+  const budget = panel.getByRole('region', { name: '视频生成预算' });
+  await expect(budget.getByText('复用原件', { exact: true })).toHaveCount(3);
+  await expect(budget.locator('.budget-total')).toContainText('$0.00');
+  await budget.getByLabel('我确认本次视频生成费用').check();
+  await budget.getByLabel('视频预算上限').fill('0');
+  await expect(budget.getByLabel('我确认本次视频生成费用')).not.toBeChecked();
+  await panel.getByRole('button', { name: '仅选择一个未完成镜头试跑' }).click();
+  await expect(budget.locator('.budget-total')).toHaveCount(0);
   await panel.screenshot({ path: 'docs/screenshots/v2-m2-keyframes.png' });
   await page.getByRole('button', { name: '资产库', exact: true }).click();
   const library = page.getByRole('region', { name: '项目生产库' });

@@ -13,6 +13,11 @@ export const DEFAULT_IMAGE_MODEL = 'qwen/qwen-image-2.1-turbo';
 export const DEFAULT_IMAGE_RESOLUTION = '2K';
 export class UncertainSubmission extends AppError { readonly uncertain = true; constructor() { super(409, '云端提交状态未知，已阻止自动重复提交；请先到 OpenRouter 核实，避免重复扣费'); } }
 export class ProviderFailed extends AppError { readonly terminal = true; constructor() { super(502, 'OpenRouter 已确认生成失败，可确认后重新尝试'); } }
+function unitPrice(raw: unknown) {
+  if (typeof raw !== 'number' && !(typeof raw === 'string' && raw.trim())) return NaN;
+  const value = Number(raw);
+  return Number.isFinite(value) && value >= 0 ? value : NaN;
+}
 interface Options { apiKey: string; videoModel?: string; imageModel?: string; resolution?: string; imageResolution?: string; baseUrl?: string; fetcher?: typeof fetch; pollMs?: number; maxPolls?: number; diagnosticRoot?: string; }
 interface Capabilities { id: string; supported_durations: number[]; supported_resolutions: string[]; supported_aspect_ratios: string[]; supported_frame_images?: string[]; generate_audio?: boolean; pricing_skus: Record<string, string>; }
 
@@ -82,7 +87,7 @@ export class OpenRouterMedia implements MediaBackend {
   }
   async validateImageToVideo(board: Storyboard) { await this.validate(board); if (!(await this.capabilities()).supported_frame_images?.includes('first_frame')) throw new AppError(400, '当前视频模型不支持 first_frame，未提交视频费用'); }
   async estimateImageToVideo(board: Storyboard) {
-    const cap = await this.capabilities(); const sku = cap.pricing_skus ?? {}; const rate = Number(sku[`reference_duration_seconds_${this.resolution.toLowerCase()}`] ?? sku.reference_duration_seconds); const input = Number(sku.reference_input_images);
+    const cap = await this.capabilities(); const sku = cap.pricing_skus ?? {}; const rate = unitPrice(sku[`reference_duration_seconds_${this.resolution.toLowerCase()}`] ?? sku.reference_duration_seconds); const input = unitPrice(sku.reference_input_images);
     return { videoUsd: Number.isFinite(rate) && rate >= 0 && Number.isFinite(input) && input >= 0 ? board.shots.reduce((n, s) => n + s.duration * rate + input, 0) : null, note: '根据参考输入计费项估算，供应商未给出对应计费项时显示未知' };
   }
   async estimate(board: Storyboard) {
@@ -91,7 +96,7 @@ export class OpenRouterMedia implements MediaBackend {
     const cents = sku[`cents_per_second_output_${this.resolution.toLowerCase()}`] ?? sku.cents_per_second_output;
     const rate = dollars != null ? Number(dollars) : cents != null ? Number(cents) / 100 : null;
     const endpoint = await this.json(`/images/models/${this.imageModel}/endpoints`);
-    const prices = (endpoint.endpoints ?? []).flatMap((e: any) => e.pricing ?? []).filter((p: any) => p.billable === 'output_image' && p.unit === 'image' && (!p.variant || p.variant === (this.options.imageResolution || DEFAULT_IMAGE_RESOLUTION).toLowerCase())).map((p: any) => Number(p.cost_usd));
+    const prices = (endpoint.endpoints ?? []).flatMap((e: any) => e.pricing ?? []).filter((p: any) => p.billable === 'output_image' && p.unit === 'image' && (!p.variant || p.variant === (this.options.imageResolution || DEFAULT_IMAGE_RESOLUTION).toLowerCase())).map((p: any) => unitPrice(p.cost_usd));
     const imageRate = prices.length ? Math.min(...prices) : null;
     const seconds = board.shots.reduce((sum, s) => sum + s.duration, 0);
     return { videoModel: this.videoModel, imageModel: this.imageModel, resolution: this.resolution, shots: board.shots.length, seconds,
@@ -133,7 +138,7 @@ export class OpenRouterMedia implements MediaBackend {
   generationConfig(kind: 'image' | 'video' | 'compose') { return kind === 'image' ? { model: this.imageModel, parameters: { resolution: this.options.imageResolution || DEFAULT_IMAGE_RESOLUTION, aspect_ratio: '16:9', n: 1 } } : kind === 'video' ? { model: this.videoModel, parameters: { resolution: this.resolution, aspect_ratio: '16:9', audioStrategy: this.videoModel === DEFAULT_VIDEO_MODEL ? 'heygen-openrouter-explicit-v1' : 'catalogue-gated', promptVersion: VIDEO_PROMPT_VERSION } } : { model: 'ffmpeg', parameters: { ...COMPOSE_PARAMETERS } }; }
   async estimatePortrait() {
     const endpoint = await this.json(`/images/models/${this.imageModel}/endpoints`);
-    const prices = (endpoint.endpoints ?? []).flatMap((e: any) => e.pricing ?? []).filter((p: any) => p.billable === 'output_image' && p.unit === 'image' && (!p.variant || p.variant === (this.options.imageResolution || DEFAULT_IMAGE_RESOLUTION).toLowerCase())).map((p: any) => Number(p.cost_usd)).filter(Number.isFinite);
+    const prices = (endpoint.endpoints ?? []).flatMap((e: any) => e.pricing ?? []).filter((p: any) => p.billable === 'output_image' && p.unit === 'image' && (!p.variant || p.variant === (this.options.imageResolution || DEFAULT_IMAGE_RESOLUTION).toLowerCase())).map((p: any) => unitPrice(p.cost_usd)).filter(Number.isFinite);
     return { imageModel: this.imageModel, imageUsd: prices.length ? Math.min(...prices) : null, checkedAt: new Date().toISOString(), note: '单张候选图目录估算，不含额外输入及重试费用，以供应商账单为准' };
   }
   private async generateImage(prompt: string, output: string, aspectRatio: string, extra: Record<string, unknown> = {}) {

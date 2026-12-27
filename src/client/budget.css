@@ -1,0 +1,26 @@
+.budget { background: #f5f7f3; padding: 16px; margin: 16px 0; border: 1px solid #dae3db; border-radius: 10px; }
+.budget-row,.budget-summary { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.budget-row input { padding: 7px 11px; width: 138px; }
+.budget-row label { gap: 5px; }
+.budget-row button,.budget > button { padding: 10px 14px; font-size: 13px; }
+.budget-total { margin-left: auto; text-align: right; font-size: 12px; color: #486657; }
+.budget-total strong { font-size: 23px; color: #164e41; display: block; font-variant-numeric: tabular-nums; }
+.budget-summary { justify-content: space-between; margin: 16px 0 10px; font-size: 13px; }
+.budget-summary small { font-size: 12px; color: #597266; }
+.budget-list { max-height: 260px; overflow-y: auto; border-radius: 8px; background: white; }
+.budget-list > div { display: grid; grid-template-columns: minmax(0,1fr) 64px 90px 94px; border-bottom: 1px solid #e6eae4; padding: 10px 14px; font-size: 13px; gap: 6px; align-items: center; }
+.budget-list span:first-child { overflow-wrap: anywhere; }
+.budget-list span:nth-child(3) { color: #1c735b; }
+.budget-list span.billable { color: #925709; }
+.budget-list strong { text-align: right; font-variant-numeric: tabular-nums; }
+.budget > button { margin-top: 12px; }
+.budget .muted { margin: 10px 0 0; line-height: 1.8; }
+.budget .notice { margin: 10px 0 0; }
+.keyframes .budget .checkbox-label { margin: 12px 0 0; }
+@media (max-width:650px) {
+  .budget { padding: 11px; }
+  .budget-list > div { grid-template-columns: 1fr auto auto; gap: 5px 14px; padding: 10px; }
+  .budget-list span:first-child { grid-column: 1/-1; font-weight: bold; }
+  .budget-row label,.budget-row input,.budget-total { width: 100%; text-align: left; }
+  .budget-summary { font-size: 12px; }
+}

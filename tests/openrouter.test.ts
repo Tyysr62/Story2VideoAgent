@@ -221,3 +221,11 @@ test.each(['ambient', 'speech', 'silent'] as const)('HeyGen requests explicitly 
     expect(media.generationConfig('video').parameters.audioStrategy).toBe('heygen-openrouter-explicit-v1');
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test('blank or absent catalogue prices must not become a zero budget', async () => {
+  const media = new OpenRouterMedia({ apiKey: 'fixture', fetcher: async input => String(input).endsWith('/videos/models')
+    ? Response.json({ data: [{ id: DEFAULT_VIDEO_MODEL, pricing_skus: { reference_duration_seconds: '0.11', reference_input_images: '  ' } }] })
+    : Response.json({ endpoints: [{ pricing: [{ billable: 'output_image', unit: 'image', cost_usd: null }] }] }) });
+  expect((await media.estimateImageToVideo(board(1))).videoUsd).toBeNull();
+  expect((await media.estimatePortrait()).imageUsd).toBeNull();
+});

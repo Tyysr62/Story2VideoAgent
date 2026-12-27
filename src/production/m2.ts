@@ -12,6 +12,7 @@ import { ProviderFailed, UncertainSubmission } from '../media/openrouter.js';
 import { ProductionService, publicEntry } from './service.js';
 import type { ProductionEntry } from './store.js';
 import { archivedFramePromptV21, compileVideoPrompt, VIDEO_PROMPT_VERSION } from '../media/video-prompt.js';
+import { billable, decision, limitError, type BatchKind, type BatchQuote, type LineItem } from '../domain/budget.js';
 import { MediaQueue } from '../media/queue.js';
 
 export interface ReferenceImage { assetId: string; path: string; mime: string; sha256: string; }
@@ -25,7 +26,9 @@ export interface M2Backend extends MediaBackend {
   estimateImageToVideo?(board: Storyboard): Promise<{ videoUsd: number | null; note?: string }>;
 }
 export interface FrameTransport { readonly configured: boolean; frame(entry: ProductionEntry, path: string): Promise<string>; }
-export const batchSchema = z.object({ revision: z.number().int().nonnegative(), requestId: z.string().regex(/^[\w-]{1,100}$/), shotIds: z.array(z.string().min(1).max(80)).min(1).max(20).refine(v => new Set(v).size === v.length), acceptCost: z.boolean(), force: z.boolean().optional() }).strict();
+export const batchSchema = z.object({ revision: z.number().int().nonnegative(), requestId: z.string().regex(/^[\w-]{1,100}$/), shotIds: z.array(z.string().min(1).max(80)).min(1).max(20).refine(v => new Set(v).size === v.length), acceptCost: z.boolean(), force: z.boolean().optional(),
+  maxUsd: z.number().finite().nonnegative().optional(), quoteId: z.string().regex(/^[a-f0-9]{64}$/).optional()
+}).strict();
 type Batch = z.input<typeof batchSchema>;
 export const fingerprint = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 // Only the sound wording changed between these two templates. Keep all other
@@ -96,6 +99,7 @@ export class M2Service {
     const input = batchSchema.parse(raw); const requestHash = fingerprint({ action: 'frames', ...input });
     if (this.repo.m2.request(id, input.requestId, requestHash)) return this.view(id);
     if (!input.acceptCost) throw new AppError(409, '请先确认本次首帧生成费用');
+    if (input.quoteId || input.maxUsd !== undefined) await this.verifyQuote(id, 'frame', input);
     const p = this.ready(id, input.revision); const compiled = input.shotIds.map(shotId => this.compile(id, shotId));
     for (const c of compiled) if (this.repo.production.list(id).some(e => e.kind === 'keyframe' && e.inputHash === c.hash && e.status === 'unknown')) throw new UncertainSubmission();
     if (!this.media.keyframe) throw new AppError(503, '当前媒体后端尚未配置首帧生成');
@@ -200,7 +204,69 @@ export class M2Service {
     this.ready(id, revision); if (this.view(id).manifestHash !== manifestHash) throw new AppError(409, '首帧确认清单已变化');
     const state = this.repo.m2.get(id); state.approval = { hash: manifestHash, at: new Date().toISOString() }; this.repo.m2.save(id, state); this.repo.event(id, 'keyframes.approved', { manifestHash }); return this.view(id);
   }
-  async estimateFrames(id: string, shotIds: string[]) { this.project(id); const compiled = shotIds.map(s => this.compile(id, s)); for (const c of compiled) await this.media.validateKeyframe?.(c.references.length); const quote = this.media.estimatePortrait ? await this.media.estimatePortrait() : { imageUsd: this.media.simulated ? 0 : null }; return { imageUsd: quote.imageUsd == null ? null : quote.imageUsd * compiled.length, shots: compiled.length, simulated: this.media.simulated, note: '首帧输出目录估算，不含参考图输入与重试费用，以实际账单为准' }; }
+  private batchPlan(id: string, kind: BatchKind, shotIds: string[], force: boolean) {
+    const view = this.view(id);
+    const items = shotIds.map(shotId => {
+      const index = view.shots.findIndex(r => r.shotId === shotId);
+      const row = view.shots[index];
+      if (!row) throw new AppError(404, '镜头不属于当前项目');
+      const video = kind === 'video';
+      const action = decision(video ? row.videoCurrent : row.current, force,
+        video && row.videoResumable, !!(video ? row.video : row.entry));
+      return { shotId, index, action, source: (video ? row.video : row.entry)?.id };
+    });
+    const key = fingerprint({ id, kind, revision: view.revision, manifest: view.manifestHash, force, items });
+    return { items, key };
+  }
+
+  private async quote(id: string, kind: BatchKind, shotIds: string[], force: boolean): Promise<BatchQuote> {
+    const board = this.project(id).storyboard!;
+    const plan = this.batchPlan(id, kind, shotIds, force);
+    const items: LineItem[] = [];
+    const simulated = this.media.simulated;
+    let imagePrice: number | null | undefined;
+    for (const item of plan.items) {
+      const { shotId, index, action } = item;
+      const shot = board.shots[index];
+      let usd: number | null = 0;
+      if (billable(action)) {
+        const fallback = simulated ? 0 : null;
+        if (kind === 'frame') {
+          if (imagePrice === undefined) imagePrice = this.media.estimatePortrait
+            ? (await this.media.estimatePortrait()).imageUsd : fallback;
+          usd = imagePrice;
+        } else {
+          usd = this.media.estimateImageToVideo
+            ? (await this.media.estimateImageToVideo({ ...board, shots: [shot] })).videoUsd : fallback;
+        }
+        if (usd !== null && (!Number.isFinite(usd) || usd < 0)) usd = null;
+      }
+      items.push({ shotId, index, title: shot.title, seconds: shot.duration, action, usd });
+    }
+    if (this.batchPlan(id, kind, shotIds, force).key !== plan.key) throw new AppError(409, '镜头状态已变化，请重新估算');
+    const totalUsd = items.some(row => row.usd === null) ? null :
+      Number(items.reduce((sum, row) => sum + row.usd!, 0).toFixed(10));
+    const quoteId = fingerprint({ key: plan.key, items });
+    return { kind, quoteId, items, totalUsd, simulated, checkedAt: new Date().toISOString(),
+      note: kind === 'frame' ? '按输出图片估算，未计入参考图输入和重试。' : '按首帧输入和视频时长估算，未计入存储和重试。' };
+  }
+
+  async estimateFrames(id: string, shotIds: string[], force = false) {
+    const quote = await this.quote(id, 'frame', shotIds, force);
+    return { ...quote, imageUsd: quote.totalUsd, shots: quote.items.length };
+  }
+
+  async estimateVideos(id: string, shotIds: string[], force = false) {
+    const quote = await this.quote(id, 'video', shotIds, force);
+    return { ...quote, videoUsd: quote.totalUsd, shots: quote.items.length };
+  }
+
+  private async verifyQuote(id: string, kind: BatchKind, input: Batch) {
+    const current = await this.quote(id, kind, input.shotIds, !!input.force);
+    if (input.quoteId !== current.quoteId) throw new AppError(409, '生成参数、价格或镜头状态有变，请重新估算并确认费用');
+    const issue = limitError(current.totalUsd, input.maxUsd);
+    if (issue) throw new AppError(409, issue);
+  }
   async idle() { await Promise.allSettled([...this.active]); }
   private videoInput(id: string, shotId: string, frame: ProductionEntry) {
     const p = this.project(id); const shot = p.storyboard!.shots.find(s => s.id === shotId); if (!shot || !frame.file) throw new AppError(409, '视频缺少镜头首帧');
@@ -220,16 +286,16 @@ export class M2Service {
     return { prompt, config, shot, hash, reusable };
   }
   private async outputFile(path: string, mime: string) { const info = await stat(path); if (!info.size) throw new AppError(502, '生成文件为空'); const hash = createHash('sha256'); for await (const chunk of createReadStream(path)) hash.update(chunk); return { path: relative(this.root, path), mime, bytes: info.size, sha256: hash.digest('hex') }; }
-  async estimateVideos(id: string, shotIds: string[]) { const p = this.project(id); const shots = shotIds.map(id => { const s = p.storyboard!.shots.find(s => s.id === id); if (!s) throw new AppError(404, '镜头不属于项目'); return s; }); const quote = this.media.estimateImageToVideo ? await this.media.estimateImageToVideo({ ...p.storyboard!, shots }) : { videoUsd: this.media.simulated ? 0 : null }; return { ...quote, shots: shots.length, simulated: this.media.simulated, note: '首帧参考视频目录估算，不适用纯文生视频单价；不含对象存储、重试和分镜费用，以实际账单为准' }; }
   async videos(id: string, raw: Batch & { manifestHash: string }) {
     const { manifestHash, ...batch } = raw; const input = batchSchema.parse(batch); const requestHash = fingerprint({ action: 'videos', ...input, manifestHash });
     if (this.repo.m2.request(id, input.requestId, requestHash)) return this.view(id);
     if (!input.acceptCost) throw new AppError(409, '请先确认本次视频生成费用');
+    if (input.quoteId || input.maxUsd !== undefined) await this.verifyQuote(id, 'video', input);
     const p = this.ready(id, input.revision); const view = this.view(id); if (!view.approved || view.manifestHash !== manifestHash) throw new AppError(409, '请先确认当前整组首帧清单');
     const compiled = input.shotIds.map(shotId => { const row = view.shots.find(s => s.shotId === shotId); if (!row?.entry || !row.current) throw new AppError(409, '镜头首帧不可用'); const frame = this.repo.production.get(id, row.entry.id); return { ...this.videoInput(id, shotId, frame), frame }; });
     for (const c of compiled) if (this.repo.production.list(id).some(e => e.kind === 'video' && e.shotId === c.shot.id && e.inputHash !== c.hash && e.providerTaskId && !e.providerTerminal && e.status !== 'succeeded')) throw new AppError(409, '该镜头存在旧版本云任务，请先到供应商核实原任务；已阻止另一次收费提交');
     for (const c of compiled) if (this.repo.production.list(id).some(e => e.kind === 'video' && e.inputHash === c.hash && e.status === 'unknown')) throw new UncertainSubmission();
-    const newInputs = compiled.filter(c => { const row = view.shots.find(s => s.shotId === c.shot.id)!; return !(row.videoCurrent && !input.force) && !row.videoResumable; });
+    const newInputs = compiled.filter(c => { const row = view.shots.find(s => s.shotId === c.shot.id)!; return billable(decision(row.videoCurrent, !!input.force, row.videoResumable, !!row.video)); });
     if (newInputs.length && !this.media.simulated && !this.transport?.configured) throw new AppError(503, '请先在本地配置 阿里云 OSS 或 S3 兼容对象存储，用于传输已确认首帧；未提交视频费用');
     if (newInputs.length && !this.media.simulated && !this.media.validateImageToVideo) throw new AppError(503, '视频后端未提供首帧能力校验');
     this.repo.updateProject(id, { status: 'generating', error: null });
