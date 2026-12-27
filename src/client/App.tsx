@@ -3,6 +3,8 @@ import type { Project, Job, Artifact, ProjectEvent, Storyboard } from '../domain
 import type { CharacterLibrary } from '../domain/characters.js';
 import type { PortraitJob } from '../storage/portrait-jobs.js';
 import { Characters } from './Characters.js';
+import { BudgetFeedback, type BudgetChecks } from './BatchBudget.js';
+import { Preflight } from './Preflight.js';
 import { Workbench, type Destination, type Target } from './Workbench.js';
 import { api } from './api.js';
 import { describeEvent } from './event-labels.js';
@@ -30,6 +32,14 @@ export function App() {
   const [historyFocus, setHistoryFocus] = useState<HistoryFocus>();
   const [page, setPage] = useState<Destination>('work');
   const [shotId, setShotId] = useState<string>();
+  const [focusIssue, setFocusIssue] = useState<{ id: string; tab: '画面' | '声音' }>();
+  const [budgets, setBudgets] = useState<BudgetChecks>({});
+  const [limits, setLimits] = useState<{ projectId: string; durations: number[] }>();
+  function locate(id: string, tab: '画面' | '声音' = '画面') {
+    navigate('work');
+    setShotId(id);
+    setFocusIssue({ id, tab });
+  }
   const [target, setTarget] = useState<Target>();
   const [view, setView] = useState<M2View>();
   const [draftRevision, setDraftRevision] = useState<number>();
@@ -44,6 +54,9 @@ export function App() {
     if ((dirty || roleDraft) && !window.confirm('存在未保存的分镜或角色修改，确定放弃并离开吗？')) return false;
     setProjectSession(n => n + 1);
     setShotId(undefined);
+    setFocusIssue(undefined);
+    setLimits(undefined);
+    setBudgets({});
     setView(undefined);
     navigate('work');
     return true;
@@ -143,6 +156,12 @@ export function App() {
           </header>
           {stale && <div className="notice">其他窗口已更新分镜。请先保留本地修改，再重新载入。
             <button onClick={() => void select(project.id)}>重新载入</button></div>}
+          {draft && (page === 'work' || page === 'generate') &&
+            <Preflight budgets={budgets} key={project.id} projectId={project.id} story={project.story} board={draft} saved={project.storyboard}
+              dirty={dirty || roleDraft || !!stale} library={v2 ? library : undefined} view={frames} live={!!config && !config.simulated}
+              durations={limits?.projectId === project.id ? limits.durations : undefined}
+              onDurations={durations => setLimits({ projectId: project.id, durations })}
+              onLocate={locate} onRoles={() => navigate('roles')}/>}
           {page === 'work' && final && frames && !frames.approved && <div className="notice">已有成片可播放。当前分镜或生成配置已变化，重新制作前请在生成中心确认首帧。</div>}
           {project.error && <div className="notice error">{project.error}</div>}
           {project.status === 'planning' && <div className="panel progress-panel">导演正在规划角色、节奏和分镜，请稍候…</div>}
@@ -161,7 +180,7 @@ export function App() {
             {draft && v2 && library && <button disabled={locked} onClick={() => edit(b => { for (const shot of b.shots) { shot.characterRefs = (shot.characterRefs ?? []).map(ref => { const c = library.characters.find(c => c.id === ref.characterId); const look = c?.looks.find(l => l.id === ref.lookId); return look ? { ...ref, lookVersionId: look.selectedVersionId } : ref; }); shot.characterIds = [...new Set(shot.characterRefs.map(r => r.characterId))]; } })}>更新镜头引用到当前造型版本</button>}
           </div>
           {draft && <div hidden={page !== 'work'}>
-            <Workbench saved={project.storyboard} visible={page === 'work'} key={project.id} projectId={project.id} board={draft} library={v2 ? library : undefined}
+            <Workbench focusIssue={focusIssue} saved={project.storyboard} visible={page === 'work'} key={project.id} projectId={project.id} board={draft} library={v2 ? library : undefined}
               view={frames} currentId={shotId} select={setShotId} edit={edit} session={draftSession}
               dirty={dirty || roleDraft || !!stale} locked={locked} legacyAsset={asset}
               history={focus => { navigate('assets'); setHistoryFocus(focus); }}
@@ -178,7 +197,9 @@ export function App() {
           {currentJobs.length > 0 && <section className="panel progress-panel"><div className="section-row"><h2>执行进度</h2><span>{completed} / {currentJobs.length} 任务完成</span></div><progress value={completed} max={currentJobs.length}/><p className="muted">已完成素材自动复用。提交状态不明时会暂停，避免重复计费。</p>{currentJobs.filter(j => j.error).map(j => <p key={j.id} className="notice error">{j.error}</p>)}</section>}
           {page === 'film' && (final ? <section className="panel final-panel"><div className="section-row"><h2>成片预览</h2><a className="download" href={`${final.url}?download=1`}>下载 MP4 ↓</a></div><video controls preload="metadata" src={final.url} aria-label="成片预览"/><p className="muted">{final.simulated ? '测试素材合成 · 有声片段为测试音，非真实 AI 配音' : '云端视频生成 · FFmpeg 本地合成 · 音轨按生成时的分镜计划处理'}</p></section> : <div className="panel">暂无当前版本成片。{m2 ? '请在生成中心完成视频生成与合成。' : '请在工作台确认分镜并生成。'}</div>)}
           <div hidden={page !== 'generate'}>
-            {m2 && <Keyframes key={`frames-${project.id}-${projectSession}`} projectId={project.id} revision={project.revision} onView={setView} target={target} clearTarget={() => setTarget(undefined)} refreshKey={JSON.stringify([project.revision, project.status, library?.revision, detail?.events.at(-1)?.id])} disabled={locked} dirty={dirty || roleDraft || !!stale} rolesApproved={Boolean(library?.approval)} onBusyChange={setRoleBusy} onChanged={() => load(project.id)}/>}
+            {m2 && <BudgetFeedback.Provider value={{ setChecks: setBudgets, onLocate: locate, onDurations: durations => setLimits({ projectId: project.id, durations }) }}>
+              <Keyframes key={`frames-${project.id}-${projectSession}`} projectId={project.id} revision={project.revision} onView={setView} target={target} clearTarget={() => setTarget(undefined)} refreshKey={JSON.stringify([project.revision, project.status, library?.revision, detail?.events.at(-1)?.id])} disabled={locked} dirty={dirty || roleDraft || !!stale} rolesApproved={Boolean(library?.approval)} onBusyChange={setRoleBusy} onChanged={() => load(project.id)}/>
+            </BudgetFeedback.Provider>}
           </div>
           {page === 'assets' && <ProductionLibrary key={project.id} project={project} library={v2 ? library : undefined}
             refreshKey={JSON.stringify([project.revision, project.status, library?.revision, detail?.events.at(-1)?.id])}

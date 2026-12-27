@@ -2,12 +2,13 @@ export type BatchKind = 'frame' | 'video';
 export type Decision = 'generate' | 'reuse' | 'resume' | 'redo';
 export type LineItem = {
   shotId: string; index: number; title: string; seconds: number;
-  action: Decision; usd: number | null;
+  action: Decision; usd: number | null; problem?: string;
 };
 export interface BatchQuote {
   quoteId: string;
   kind: BatchKind;
   items: LineItem[];
+  durations?: number[];
   totalUsd: number | null;
   simulated: boolean;
   checkedAt: string;

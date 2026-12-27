@@ -352,3 +352,23 @@ test('batch quotes distinguish new, reused, resumed and forced shots, and enforc
   expect(resumed.items[0].action).toBe('resume');
   expect(resumed.totalUsd).toBe(0);
 });
+
+test('preflight checks model durations for new submissions before spending or starting any video', async () => {
+  const { service, backend, id } = await setup();
+  const shotIds = ['shot-1', 'shot-2'];
+  const args = { revision: 2, shotIds, acceptCost: true };
+  await service.frames(id, { ...args, requestId: 'generate-frames' });
+  const { manifestHash } = service.view(id);
+  await service.approve(id, 2, manifestHash);
+  await service.videos(id, { ...args, shotIds: ['shot-1'], manifestHash, requestId: 'original' });
+  const submit = vi.spyOn(backend, 'video');
+  backend.capabilities = vi.fn(async () => ({ supported_durations: [6, 5, 6] }));
+  expect((await service.estimateVideos(id, ['shot-1'])).totalUsd).toBe(0);
+  expect(backend.capabilities).not.toHaveBeenCalled();
+  const mixed = await service.estimateVideos(id, shotIds);
+  expect(mixed.durations).toEqual([5, 6]);
+  expect(mixed.items[0].problem).toBeUndefined();
+  expect(mixed.items[1].problem).toContain('5 / 6');
+  await expect(service.videos(id, { ...args, quoteId: mixed.quoteId, manifestHash, requestId: 'bad-time' })).rejects.toThrow(/镜头 2.*5 \/ 6/);
+  expect(submit).not.toHaveBeenCalled();
+});

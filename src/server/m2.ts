@@ -4,6 +4,7 @@ import { batchSchema, type M2Service } from '../production/m2.js';
 export async function registerM2(app: FastifyInstance, service: M2Service) {
   const id = (req: { params: unknown }) => z.object({ id: z.string().min(1).max(150) }).parse(req.params).id;
   app.get('/api/projects/:id/m2', async req => service.view(id(req)));
+  app.get('/api/projects/:id/m2/video-limits', async req => service.videoLimits(id(req)));
   const estimate = batchSchema.pick({ shotIds: true, force: true });
   const confirmed = batchSchema.required({ quoteId: true });
   app.post('/api/projects/:id/m2/frames', async req => service.frames(id(req), confirmed.parse(req.body)));

@@ -1,3 +1,4 @@
+import { durationProblem } from '../domain/preflight.js';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, readFile, stat } from 'node:fs/promises';
@@ -22,6 +23,7 @@ export interface M2Backend extends MediaBackend {
   validateKeyframe?(references: number): Promise<unknown>;
   keyframe?(input: KeyframeInput, output: string): Promise<void>;
   estimatePortrait?(): Promise<{ imageUsd: number | null }>;
+  capabilities?(): Promise<{ supported_durations?: number[] }>;
   validateImageToVideo?(board: Storyboard): Promise<void>;
   estimateImageToVideo?(board: Storyboard): Promise<{ videoUsd: number | null; note?: string }>;
 }
@@ -219,10 +221,20 @@ export class M2Service {
     return { items, key };
   }
 
+  async videoLimits(id: string) {
+    this.project(id);
+    const cap = await this.media.capabilities?.();
+    const values = cap?.supported_durations;
+    const durations = Array.isArray(values) ? [...new Set(values.filter(n => Number.isFinite(n) && n > 0))].sort((a, b) => a - b) : [];
+    return { durations };
+  }
+
   private async quote(id: string, kind: BatchKind, shotIds: string[], force: boolean): Promise<BatchQuote> {
     const board = this.project(id).storyboard!;
     const plan = this.batchPlan(id, kind, shotIds, force);
     const items: LineItem[] = [];
+    const durations = kind === 'video' && plan.items.some(item => billable(item.action))
+      ? (await this.videoLimits(id)).durations : undefined;
     const simulated = this.media.simulated;
     let imagePrice: number | null | undefined;
     for (const item of plan.items) {
@@ -241,13 +253,14 @@ export class M2Service {
         }
         if (usd !== null && (!Number.isFinite(usd) || usd < 0)) usd = null;
       }
-      items.push({ shotId, index, title: shot.title, seconds: shot.duration, action, usd });
+      const problem = kind === 'video' && billable(action) ? durationProblem(shot.duration, durations) : undefined;
+      items.push({ shotId, index, title: shot.title, seconds: shot.duration, action, usd, problem });
     }
     if (this.batchPlan(id, kind, shotIds, force).key !== plan.key) throw new AppError(409, '镜头状态已变化，请重新估算');
     const totalUsd = items.some(row => row.usd === null) ? null :
       Number(items.reduce((sum, row) => sum + row.usd!, 0).toFixed(10));
     const quoteId = fingerprint({ key: plan.key, items });
-    return { kind, quoteId, items, totalUsd, simulated, checkedAt: new Date().toISOString(),
+    return { kind, quoteId, items, durations, totalUsd, simulated, checkedAt: new Date().toISOString(),
       note: kind === 'frame' ? '按输出图片估算，未计入参考图输入和重试。' : '按首帧输入和视频时长估算，未计入存储和重试。' };
   }
 
@@ -264,6 +277,8 @@ export class M2Service {
   private async verifyQuote(id: string, kind: BatchKind, input: Batch) {
     const current = await this.quote(id, kind, input.shotIds, !!input.force);
     if (input.quoteId !== current.quoteId) throw new AppError(409, '生成参数、价格或镜头状态有变，请重新估算并确认费用');
+    const invalid = current.items.find(item => item.problem);
+    if (invalid) throw new AppError(409, `镜头 ${invalid.index + 1} · ${invalid.problem}`);
     const issue = limitError(current.totalUsd, input.maxUsd);
     if (issue) throw new AppError(409, issue);
   }

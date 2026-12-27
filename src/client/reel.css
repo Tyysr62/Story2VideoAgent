@@ -41,3 +41,7 @@
   .reel .monitor-head .switches button { flex: 1; }
   .reel .screen .cue span { display: none; }
 }
+@media (max-width:460px) {
+  .reel-controls .timecode { flex: 1 0 calc(100% - 120px); text-align: right; }
+  .reel-controls select,.reel-controls button:nth-child(n+5) { flex: 1; min-height: 32px; }
+}

@@ -79,3 +79,27 @@ test('mixed preview plays a voiced clip, falls back for stale media, and stops w
   await expect(page.locator('.reel')).toHaveCount(0);
   expect(await page.evaluate(() => [...document.querySelectorAll('video')].every(v => v.paused))).toBe(true);
 });
+
+test('preflight reads target duration, finds a long line and navigates back to edit it', async ({ page }) => {
+  await page.goto('/');
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  await page.getByLabel('启用角色参考（V2）').check();
+  await page.getByLabel('你的故事 / 创作要求').fill('一封旧信，建议时长30S左右');
+  await page.getByRole('button', { name: '开始规划分镜' }).click();
+  const report = page.getByRole('region', { name: '生成前检查' });
+  await expect(report).toContainText('目标 30 秒', { timeout: 3500 });
+  await click('下一镜');
+  await click('声音');
+  const active = page.locator('.audio-editor:visible');
+  await active.getByLabel('开启声音').check();
+  await active.getByLabel('旁白内容').fill('这是一句一秒内无法念完的长台词。');
+  await click('生成中心');
+  await report.locator('summary').click();
+  await expect(report).toContainText('时长偏差');
+  await expect(report).toContainText('参考图');
+  await report.getByRole('button', { name: /镜头 2.*台词与旁白偏长/ }).click();
+  await expect(active.getByLabel('旁白内容')).toHaveValue('这是一句一秒内无法念完的长台词。');
+  await active.getByLabel('旁白内容').fill('嗯。');
+  await expect(report).not.toContainText('台词与旁白偏长');
+  await expect(page.getByRole('button', { name: '保存分镜', exact: true })).toBeEnabled();
+});

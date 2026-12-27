@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { createContext, useContext, type Dispatch, type SetStateAction, useEffect, useState } from 'react';
 import { api } from './api.js';
 import { billable, limitError, type BatchKind, type BatchQuote } from '../domain/budget.js';
 import './budget.css';
@@ -10,6 +10,13 @@ function dollars(usd: number | null) {
   if (usd < 0.0001) return '< $0.0001';
   return '$' + usd.toFixed(4);
 }
+
+export type BudgetChecks = Partial<Record<BatchKind, { summary: string; error?: string; unknown: boolean }>>;
+export const BudgetFeedback = createContext<{
+  setChecks: Dispatch<SetStateAction<BudgetChecks>>;
+  onDurations(values: number[]): void;
+  onLocate(id: string): void;
+} | null>(null);
 
 interface Props {
   kind: BatchKind;
@@ -25,6 +32,8 @@ interface Props {
   done(): void;
 }
 export function BatchBudget({ kind, base, selected, force, revision, manifest, resetKey, locked, canSubmit, run, done }: Props) {
+  const feedback = useContext(BudgetFeedback);
+  const setChecks = feedback?.setChecks;
   const [limit, setLimit] = useState('');
   const [estimate, setEstimate] = useState<{ key: string; quote: BatchQuote }>();
   const [consent, setConsent] = useState(false);
@@ -37,12 +46,21 @@ export function BatchBudget({ kind, base, selected, force, revision, manifest, r
   const maxUsd = limit.trim() === '' ? undefined : Number(limit);
   const error = quote && limitError(quote.totalUsd, maxUsd);
   const billableCount = quote?.items.filter(i => billable(i.action)).length;
-  const allowed = canSubmit && !locked && quote && !error && consent && selected.length > 0;
+  const invalid = quote?.items.filter(i => i.problem);
+  useEffect(() => {
+    if (!quote || !setChecks) return;
+    const summary = label + '预计新增 ' + dollars(quote.totalUsd) + (maxUsd === undefined ? '' : ' · 上限 $' + maxUsd);
+    const problem = error || (quote.items.some(i => i.problem) ? '有镜头时长不受支持' : '');
+    setChecks(state => ({ ...state, [kind]: { summary, error: problem, unknown: quote.totalUsd === null } }));
+    return () => setChecks(state => ({ ...state, [kind]: undefined }));
+  }, [kind, quote, error, label, maxUsd, setChecks]);
+  const allowed = !invalid?.length && canSubmit && !locked && quote && !error && consent && selected.length > 0;
   async function estimateSelected() {
     setConsent(false);
     setEstimate(undefined);
     const result = await api<BatchQuote>(`${base}/estimate-${route}`, 'POST', { shotIds: selected, force });
     if (!result.quoteId || !result.items) throw new Error('后台版本较旧，请先重启服务再估算。');
+    if (result.durations) feedback?.onDurations(result.durations);
     setEstimate({ key, quote: result });
   }
   async function submit() {
@@ -78,7 +96,10 @@ export function BatchBudget({ kind, base, selected, force, revision, manifest, r
         <strong>{dollars(item.usd)}</strong>
       </div>)}</div>
       <p className="muted">{quote.note}续查已有任务不发新请求，原任务可能已计费。</p>
-      {error ? <p role="alert" className="notice error">{error}</p> : <>
+      {invalid?.map(i => <button className="notice error" key={i.shotId} onClick={() => feedback?.onLocate(i.shotId)}>
+        镜头 {i.index + 1} · {i.problem}，前往修改 →
+      </button>)}
+      {error ? <p role="alert" className="notice error">{error}</p> : invalid?.length ? null : <>
         {quote.totalUsd === null && <p className="notice">供应商未提供完整单价。未设置上限时，确认后仍会按实际用量计费。</p>}
         <label className="checkbox-label"><input type="checkbox" disabled={locked || !canSubmit} checked={consent}
           onChange={e => setConsent(e.target.checked)}/>我确认本次{label}生成费用</label>

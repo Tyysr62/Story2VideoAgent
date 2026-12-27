@@ -1,3 +1,4 @@
+import { draftChanges } from './shot-state.js';
 import { useEffect, useRef, useState } from 'react';
 import type { Storyboard } from '../domain/storyboard.js';
 import type { CharacterLibrary } from '../domain/characters.js';
@@ -21,6 +22,7 @@ interface Props {
   locked: boolean;
   dirty: boolean;
   currentId?: string;
+  focusIssue?: { id: string; tab: '声音' | '画面' };
   select(id: string): void;
   edit(fn: (b: Storyboard) => void): void;
   legacyAsset(id: string, kind: string): { url: string } | undefined;
@@ -32,13 +34,7 @@ function media(props: Props, shot: Shot) {
   const frame = props.view?.shots.find(f => f.shotId === shot.id);
   const image = props.library ? frame?.entry?.url : props.legacyAsset(shot.id, 'image')?.url;
   const video = props.library ? frame?.video?.url : props.legacyAsset(shot.id, 'video')?.url;
-  const saved = props.saved?.shots.find(s => s.id === shot.id);
-  const draftImage = props.dirty && (!saved || props.board.style !== props.saved?.style ||
-    saved.description !== shot.description || saved.camera !== shot.camera || saved.imagePrompt !== shot.imagePrompt ||
-    JSON.stringify(saved.characterRefs) !== JSON.stringify(shot.characterRefs));
-  const draftVideo = draftImage || props.dirty && (!saved || saved.videoPrompt !== shot.videoPrompt ||
-    saved.duration !== shot.duration || JSON.stringify(saved.audio) !== JSON.stringify(shot.audio) ||
-    JSON.stringify(props.saved?.audioProfile) !== JSON.stringify(props.board.audioProfile));
+  const { draftImage, draftVideo } = draftChanges(props, shot);
   const imageValid = !draftImage && (frame ? frame.current : !!image);
   const videoValid = !draftVideo && (frame ? frame.videoCurrent : !!video);
   const status = videoValid ? '视频就绪' : imageValid ? (video ? '视频待更新' : '首帧就绪') : image || video ? '待更新' : '待生成';
@@ -58,6 +54,13 @@ export function Workbench(props: Props) {
   const [preview, setPreview] = useState<'image' | 'video'>();
   const selected = useRef<HTMLButtonElement>(null);
   const inspector = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!props.focusIssue) return;
+    setRehearsing(false);
+    setTab(props.focusIssue.tab);
+    const scroll = requestAnimationFrame(() => inspector.current?.closest('.inspector')?.scrollIntoView({ block: 'nearest' }));
+    return () => cancelAnimationFrame(scroll);
+  }, [props.focusIssue]);
   const { frame, image, video, videoValid, imageValid, status } = media(props, shot);
   const playingVideo = !!video && (preview === 'video' || (!image || (!preview && videoValid)));
   const outdated = playingVideo ? !videoValid : image && !imageValid;

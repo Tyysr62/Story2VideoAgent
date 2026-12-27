@@ -1,0 +1,22 @@
+.preflight { margin-bottom: 14px; border: 1px solid #dbe4dd; background: #f8faf7; border-radius: 10px; font-size: 12px; color: #50685d; }
+.preflight summary { padding: 11px 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; list-style: none; cursor: pointer; }
+.preflight summary::-webkit-details-marker { display: none; }
+.preflight summary strong { color: #24483e; font-size: 13px; }
+.preflight summary b { margin-left: auto; color: #26715d; }
+.preflight summary::after { content: ''; width: 6px; height: 6px; border-right: 1.5px solid; border-bottom: 1.5px solid; transform: rotate(45deg); margin-right: 4px; }
+.preflight details[open] summary::after { transform: rotate(225deg); }
+.preflight .bad,.preflight summary b.bad { color: #a03e2a; }
+.preflight .warn,.preflight summary b.warn { color: #885112; }
+.check-body { border-top: 1px solid #e3e9e2; padding: 6px 14px 9px; line-height: 1.75; }
+.check-body p { margin: 4px 0; }
+.check-body button { font-size: 12px; padding: 6px 10px; }
+.check-list { max-height: 260px; overflow: auto; margin-top: 8px; }
+.check-list button { display: grid; width: 100%; grid-template-columns: 42px 56px minmax(0,1fr) 12px; text-align: left; gap: 8px; border-radius: 0; border: none; border-top: 1px solid #e3e9e2; background: transparent; line-height: 1.65; color: #2f4842; padding: 9px 3px; }
+.check-list button:hover { background: #e9f2ed; }
+@media (max-width: 620px) {
+  .preflight summary { gap: 6px 10px; padding: 9px 11px; }
+  .preflight summary > span { flex-basis: 100%; order: 2; }
+  .check-list button { grid-template-columns: 42px 1fr 12px; }
+  .check-list button span:nth-child(3) { grid-column: 1 / 4; }
+  .check-list button span:last-child { grid-column: 3; grid-row: 1; }
+}
