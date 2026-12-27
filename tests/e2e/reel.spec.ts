@@ -38,3 +38,44 @@ test('animatic follows the draft, scrubs across the full sequence and stops for 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   expect(submissions).toEqual([]);
 });
+
+test('mixed preview plays a voiced clip, falls back for stale media, and stops when leaving', async ({ page, request }) => {
+  const api = async (url: string, data?: object) => {
+    const r = data ? await request.post(url, { data }) : await request.get(url);
+    expect(r.ok()).toBe(true); return r.json();
+  };
+  const { id } = await api('/api/projects', { story: '混合预览', workflowVersion: 1 });
+  const base = '/api/projects/' + id;
+  const project = await api(base + '/plan', { revision: 0 });
+  project.storyboard.shots[0].audio = { mode: 'ambient', dialogue: [], narration: null, ambience: '风声', soundEffects: [], music: 'none' };
+  const response = await request.put(base + '/storyboard', { data: { revision: 1, storyboard: project.storyboard } });
+  expect(response.ok()).toBe(true);
+  await api(base + '/approve', { revision: 2 });
+  await api(base + '/generate', { revision: 2 });
+  await expect.poll(async () => (await api(base)).project.status).toBe('ready');
+  await page.route('**' + base, async route => {
+    const detail = await (await route.fetch()).json();
+    detail.artifacts.find((a: any) => a.kind === 'video' && a.shotId === 'shot-2').revision = 1;
+    await route.fulfill({ json: detail });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: /月光邮局/ }).first().click();
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  await click('全片预演');
+  const reel = page.getByRole('region', { name: '全片预演' });
+  await expect(reel.locator('.monitor-head')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(reel).toHaveCSS('background-color', 'rgb(21, 44, 48)', { timeout: 3000 });
+  await click('成片预览');
+  await reel.getByLabel('预演速度').selectOption('0.5');
+  const movie = reel.locator('.screen video');
+  await expect(movie).toBeVisible();
+  await click('播放预演');
+  await expect.poll(() => movie.evaluate(v => (v as HTMLVideoElement).currentTime)).toBeGreaterThan(0.05);
+  expect(await movie.evaluate(v => (v as HTMLVideoElement).muted)).toBe(false);
+  await expect(reel.getByAltText('镜头 2 预演首帧')).toBeVisible();
+  await expect(reel.getByLabel('镜头 3 预演视频')).toBeVisible();
+  expect(await movie.evaluate(v => (v as HTMLVideoElement).muted)).toBe(true);
+  await click('故事设定');
+  await expect(page.locator('.reel')).toHaveCount(0);
+  expect(await page.evaluate(() => [...document.querySelectorAll('video')].every(v => v.paused))).toBe(true);
+});

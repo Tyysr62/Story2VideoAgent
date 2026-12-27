@@ -1,4 +1,4 @@
-.reel { color: #f5f6ee; background: #152c30; border-color: #183338; }
+.monitor.reel { color: #f5f6ee; background: #152c30; border-color: #183338; }
 .reel .monitor-head { padding: 11px 15px; }
 .reel .monitor-head b { color: #ffe1ac; background: #354849; }
 .reel .switches { background: #243e42; }
@@ -29,4 +29,15 @@
   .reel-controls button,.reel-controls select { padding: 7px 6px; font-size: 11px; }
   .reel .switches button { padding: 6px; }
   .timecode { font-size: 11px; margin-left: 0; }
+}
+.reel-badge { position: absolute; top: 12px; left: 12px; font-size: 11px; z-index: 1; padding: 5px 9px; color: white; background: #112121bd; border-radius: 5px; }
+.reel .monitor-head { flex-wrap: wrap; }
+.reel .monitor-head .switches { margin-left: auto; }
+.reel .monitor-head strong { flex: 1 1 90px; }
+.reel-error { color: #f7ce95; font-size: 12px; margin: 8px 0 0; }
+@media (max-width:600px) {
+  .reel .monitor-head strong { flex-basis: 100%; font-size: 13px; }
+  .reel .monitor-head .switches { margin: 0; width: 100%; }
+  .reel .monitor-head .switches button { flex: 1; }
+  .reel .screen .cue span { display: none; }
 }

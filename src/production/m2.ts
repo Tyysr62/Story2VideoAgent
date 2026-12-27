@@ -73,7 +73,7 @@ export class M2Service {
       const latest = [...entries].reverse().find(e => e.kind === 'keyframe' && e.shotId === shot.id);
       const latestVideo = [...entries].reverse().find(e => e.kind === 'video' && e.shotId === shot.id);
       const videoResumable = Boolean(input && entries.some(e => e.kind === 'video' && e.inputHash === input.hash && e.providerTaskId && !e.providerTerminal && e.status !== 'succeeded'));
-      return { shotId: shot.id, title: shot.title, inputHash, current, blocked, entry: entry ? publicEntry(entry) : undefined, candidates, videoCandidates, videoCurrent, videoResumable, video: video ? publicEntry(video) : undefined, error: latest && ['failed', 'unknown'].includes(latest.status) ? latest.error : undefined, videoError: latestVideo && ['failed', 'unknown'].includes(latestVideo.status) ? latestVideo.error : undefined };
+      return { shotId: shot.id, title: shot.title, inputHash, current, blocked, entry: entry ? publicEntry(entry) : undefined, candidates, videoCandidates, videoCurrent, videoResumable, videoGenerating: latestVideo?.status === 'running', video: video ? publicEntry(video) : undefined, error: latest && ['failed', 'unknown'].includes(latest.status) ? latest.error : undefined, videoError: latestVideo && ['failed', 'unknown'].includes(latestVideo.status) ? latestVideo.error : undefined };
     });
     const approval = this.repo.characters.snapshot(id).approval;
     const manifest = {

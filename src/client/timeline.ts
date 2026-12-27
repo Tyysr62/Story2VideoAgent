@@ -4,7 +4,7 @@ export function timeline(shots: { duration: number }[]) {
   let total = 0;
   const spans = shots.map(({ duration }, index) => {
     const start = total;
-    const length = Number.isFinite(duration) && duration > 0 ? Math.min(60, duration) : 1;
+    const length = Number.isFinite(duration) && duration > 0 ? duration : 1;
     total += length;
     return { index, start, end: total, length };
   });

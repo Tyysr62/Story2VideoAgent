@@ -12,6 +12,7 @@ export type Target = { shotId: string; kind: 'frame' | 'video'; force: boolean }
 type Shot = Storyboard['shots'][number];
 interface Props {
   visible: boolean;
+  saved: Storyboard | null;
   board: Storyboard;
   projectId: string;
   library?: CharacterLibrary;
@@ -31,8 +32,15 @@ function media(props: Props, shot: Shot) {
   const frame = props.view?.shots.find(f => f.shotId === shot.id);
   const image = props.library ? frame?.entry?.url : props.legacyAsset(shot.id, 'image')?.url;
   const video = props.library ? frame?.video?.url : props.legacyAsset(shot.id, 'video')?.url;
-  const imageValid = frame ? frame.current : !!image;
-  const videoValid = frame ? frame.videoCurrent : !!video;
+  const saved = props.saved?.shots.find(s => s.id === shot.id);
+  const draftImage = props.dirty && (!saved || props.board.style !== props.saved?.style ||
+    saved.description !== shot.description || saved.camera !== shot.camera || saved.imagePrompt !== shot.imagePrompt ||
+    JSON.stringify(saved.characterRefs) !== JSON.stringify(shot.characterRefs));
+  const draftVideo = draftImage || props.dirty && (!saved || saved.videoPrompt !== shot.videoPrompt ||
+    saved.duration !== shot.duration || JSON.stringify(saved.audio) !== JSON.stringify(shot.audio) ||
+    JSON.stringify(props.saved?.audioProfile) !== JSON.stringify(props.board.audioProfile));
+  const imageValid = !draftImage && (frame ? frame.current : !!image);
+  const videoValid = !draftVideo && (frame ? frame.videoCurrent : !!video);
   const status = videoValid ? '视频就绪' : imageValid ? (video ? '视频待更新' : '首帧就绪') : image || video ? '待更新' : '待生成';
   return { frame, image, video, imageValid, videoValid, status };
 }
@@ -62,7 +70,15 @@ export function Workbench(props: Props) {
   useEffect(() => { if (inspector.current) inspector.current.scrollTop = 0; }, [tab, shot.id]);
   return <section className="workbench" aria-label="分镜工作台">
     {rehearsing && props.visible ? <Reel ref={reel} board={board} characters={characters}
-      images={board.shots.map(s => { const item = media(props, s); return item.imageValid ? item.image : undefined; })}
+      sources={board.shots.map(s => {
+        const item = media(props, s);
+        const running = item.frame?.videoGenerating;
+        return {
+          image: item.imageValid ? item.image : undefined,
+          video: item.videoValid && !running ? item.video : undefined,
+          note: running ? '视频生成中' : item.video && !item.videoValid ? '旧片段待更新' : undefined
+        };
+      })}
       select={select} exit={() => setRehearsing(false)}/> : <section className="monitor">
       <div className="monitor-head">
         <strong><b>{number(index)}</b> {shot.title}</strong>

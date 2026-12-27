@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Target } from './Workbench.js';
 import { api } from './api.js';
 import { VideoControls } from './VideoControls.js';
-interface Frame { shotId: string; title: string; current: boolean; blocked?: string; error?: string; entry?: { id: string; url?: string }; candidates: { id: string; current: boolean }[]; videoCandidates?: { id: string; current: boolean }[]; videoCurrent: boolean; videoResumable: boolean; videoError?: string; video?: { id: string; url?: string }; }
+interface Frame { shotId: string; title: string; current: boolean; blocked?: string; error?: string; entry?: { id: string; url?: string }; candidates: { id: string; current: boolean }[]; videoCandidates?: { id: string; current: boolean }[]; videoGenerating?: boolean; videoCurrent: boolean; videoResumable: boolean; videoError?: string; video?: { id: string; url?: string }; }
 export interface M2View { revision: number; shots: Frame[]; manifestHash: string; approved: boolean; complete: boolean; imageModel: string; videoModel: string; transportConfigured: boolean; }
 interface Props { target?: Target; clearTarget(): void; onView(view: M2View): void; projectId: string; revision: number; refreshKey: string; disabled: boolean; dirty: boolean; rolesApproved: boolean; onBusyChange(busy: boolean): void; onChanged(): Promise<unknown>; }
 export function Keyframes(props: Props) {
