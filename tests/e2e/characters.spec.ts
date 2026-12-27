@@ -4,6 +4,7 @@ import sharp from 'sharp';
 test('a failed portrait request displays the reason beside the affected role without another POST', async ({ page }) => {
   await page.goto('/'); await expect(page.getByText('离线联调模式：', { exact: false })).toBeVisible(); await page.getByLabel('启用角色参考（V2）').check();
   await page.getByLabel('你的故事 / 创作要求').fill('候选图失败提示'); await page.getByRole('button', { name: '开始规划分镜' }).click();
+  await page.getByRole('button', { name: '角色库', exact: true }).click();
   let submissions = 0;
   await page.route('**/looks/*/portrait', async route => { submissions++; await route.fulfill({ json: { status: 'failed', error: 'OpenRouter HTTP 400，诊断编号 fixture-error' } }); });
   const look = page.getByTestId('character-fox').getByTestId('look-默认');
@@ -27,6 +28,7 @@ test('V2 role upload, manifest approval, stable @ binding, rename and invalidati
   await page.goto('/'); await expect(page.getByText('离线联调模式：', { exact: false })).toBeVisible(); await page.getByLabel('启用角色参考（V2）').check();
   await page.getByLabel('你的故事 / 创作要求').fill('一只狐狸找到旧信，回忆与朋友重逢。');
   await page.getByRole('button', { name: '开始规划分镜' }).click();
+  await page.getByRole('button', { name: '角色库', exact: true }).click();
   await expect(page.getByRole('heading', { name: '角色库', exact: true })).toBeVisible();
   const card = page.getByTestId('character-fox');
   const image = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#6789ab' } }).png().toBuffer();
@@ -36,14 +38,18 @@ test('V2 role upload, manifest approval, stable @ binding, rename and invalidati
   await page.getByRole('button', { name: '保存分镜', exact: true }).click();
   await page.getByRole('button', { name: '确认角色定稿', exact: true }).click();
   await expect(page.getByText('角色已定稿', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '分镜工作台', exact: true }).click();
   await page.getByLabel('镜头 1 角色引用', { exact: true }).fill('@小');
   await page.getByRole('button', { name: '@小狐狸·默认', exact: true }).click();
   await page.getByRole('button', { name: '保存分镜', exact: true }).click();
+  await page.getByRole('button', { name: '角色库', exact: true }).click();
   await card.getByLabel('角色名称', { exact: true }).fill('狐狸邮差');
   await card.getByRole('button', { name: '保存角色', exact: true }).click();
   await expect(page.getByText('角色已定稿', { exact: true })).toBeVisible();
   await expect(card.getByLabel('角色别名', { exact: true })).toHaveValue('小狐狸');
+  await page.getByRole('button', { name: '分镜工作台', exact: true }).click();
   await expect(page.getByText('@狐狸邮差·默认', { exact: true }).first()).toBeVisible();
+  await page.getByRole('button', { name: '角色库', exact: true }).click();
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: 'docs/screenshots/v2-character-library.png' });
   await card.getByLabel('造型描述', { exact: true }).fill('橙色皮毛，绿色围巾，圆眼睛，体型和脸型保持不变');
@@ -51,6 +57,7 @@ test('V2 role upload, manifest approval, stable @ binding, rename and invalidati
   await expect(page.getByText('角色待定稿', { exact: true })).toBeVisible();
   await expect(page.getByText('参考图驱动首帧，再以已确认首帧生成视频', { exact: false })).toBeVisible();
   await page.reload(); await page.getByRole('button', { name: /月光邮局/ }).first().click();
+  await page.getByRole('button', { name: '角色库', exact: true }).click();
   await expect(page.getByTestId('character-fox').getByLabel('角色名称', { exact: true })).toHaveValue('狐狸邮差');
   expect(errors).toEqual([]);
 });
@@ -58,6 +65,7 @@ test('V2 role upload, manifest approval, stable @ binding, rename and invalidati
 test('V2 generated portrait is explicitly a fixture in demo and supports adding an age look', async ({ page }) => {
   await page.goto('/'); await expect(page.getByText('离线联调模式：', { exact: false })).toBeVisible(); await page.getByLabel('启用角色参考（V2）').check();
   await page.getByLabel('你的故事 / 创作要求').fill('狐狸的青年与老年'); await page.getByRole('button', { name: '开始规划分镜' }).click();
+  await page.getByRole('button', { name: '角色库', exact: true }).click();
   const card = page.getByTestId('character-fox');
   await card.locator('summary').filter({ hasText: '添加造型' }).click();
   await card.getByLabel('新造型名称').fill('老年'); await card.getByLabel('新造型描述').fill('灰白皮毛，蓝围巾，眼角皱纹');
@@ -80,6 +88,7 @@ test('polling a newer look version preserves an unsaved local edit until explici
   const story = `并发编辑-${Date.now()}`;
   await page.goto('/'); await expect(page.getByText('离线联调模式：', { exact: false })).toBeVisible();
   await page.getByLabel('启用角色参考（V2）').check(); await page.getByLabel('你的故事 / 创作要求').fill(story); await page.getByRole('button', { name: '开始规划分镜' }).click();
+  await page.getByRole('button', { name: '角色库', exact: true }).click();
   const card = page.getByTestId('character-fox'); await card.getByLabel('造型描述', { exact: true }).fill('未保存的绿色围巾');
   const projects = await (await request.get('/api/projects')).json(); const project = projects.find((p: any) => p.story === story);
   const detail = await (await request.get(`/api/projects/${project.id}`)).json(); const lib = detail.characterLibrary; const look = lib.characters[0].looks[0];
@@ -92,6 +101,7 @@ test('polling a newer look version preserves an unsaved local edit until explici
 test('an in-flight role write disables switching projects until its response is applied', async ({ page }) => {
   await page.goto('/'); await expect(page.getByText('离线联调模式：', { exact: false })).toBeVisible(); await page.getByLabel('启用角色参考（V2）').check();
   await page.getByLabel('你的故事 / 创作要求').fill('保存时禁止切换'); await page.getByRole('button', { name: '开始规划分镜' }).click();
+  await page.getByRole('button', { name: '角色库', exact: true }).click();
   let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/api/projects/*/characters/fox', async route => { await gate; await route.continue(); });
   const card = page.getByTestId('character-fox'); await card.getByLabel('角色名称', { exact: true }).fill('测试邮差'); await card.getByRole('button', { name: '保存角色', exact: true }).click();
@@ -104,6 +114,7 @@ test('a new age look uses an explicit original reference with cost reconfirmatio
   const story = `参考图年龄编辑-${Date.now()}`; const errors: string[] = []; page.on('pageerror', e => errors.push(e.message));
   await page.goto('/'); await expect(page.getByText('离线联调模式：', { exact: false })).toBeVisible(); await page.getByLabel('启用角色参考（V2）').check();
   await page.getByLabel('你的故事 / 创作要求').fill(story); await page.getByRole('button', { name: '开始规划分镜' }).click();
+  await page.getByRole('button', { name: '角色库', exact: true }).click();
   const card = page.getByTestId('character-fox'); const original = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#6789ab' } }).png().toBuffer();
   await card.getByLabel('小狐狸 默认 上传参考图', { exact: true }).setInputFiles({ name: 'original.png', mimeType: 'image/png', buffer: original });
   await expect(card.getByAltText('小狐狸 默认 主参考图')).toBeVisible();

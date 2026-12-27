@@ -9,8 +9,10 @@ test('studio completes edit → version approval → actual playable composition
   await page.screenshot({ path: 'docs/screenshots/v1-home.png', fullPage: true });
   await page.getByLabel('你的故事 / 创作要求').fill('一只狐狸在月光下经营邮局。');
   await page.getByRole('button', { name: '开始规划分镜' }).click();
+  await page.getByRole('button', { name: '切换到镜头 3' }).click();
   await expect(page.getByLabel('镜头 3 标题', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '生成测试成片' })).toBeDisabled();
+  await page.getByRole('button', { name: '切换到镜头 1' }).click();
   await page.getByLabel('镜头 1 时长', { exact: true }).fill('2');
   await page.getByRole('button', { name: '保存分镜', exact: true }).click();
   await expect(page.getByRole('button', { name: '确认 V2', exact: true })).toBeEnabled();
@@ -19,6 +21,7 @@ test('studio completes edit → version approval → actual playable composition
   await page.getByRole('button', { name: '估算费用' }).click();
   await expect(page.getByRole('status')).toContainText('不调用付费 API');
   await page.getByRole('button', { name: '生成测试成片' }).click();
+  await page.getByRole('button', { name: '成片', exact: true }).click();
   const video = page.getByLabel('成片预览', { exact: true });
   await expect(video).toBeVisible({ timeout: 60000 });
   await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).readyState)).toBeGreaterThanOrEqual(1);
@@ -27,6 +30,7 @@ test('studio completes edit → version approval → actual playable composition
   await video.evaluate(async el => { const v = el as HTMLVideoElement; v.muted = true; await v.play(); });
   await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(0.1);
   await video.evaluate(el => (el as HTMLVideoElement).pause());
+  await page.getByRole('button', { name: '分镜工作台', exact: true }).click();
   await expect(page.getByRole('button', { name: '已生成成片', exact: true })).toBeDisabled();
   const log = page.locator('.event-log'); await log.locator('summary').click();
   await expect(log).toContainText('成片已完成，可预览或下载');
@@ -36,6 +40,7 @@ test('studio completes edit → version approval → actual playable composition
   await expect(log).not.toContainText('project.ready');
   await page.screenshot({ path: 'docs/screenshots/v1-studio.png', fullPage: true });
   await page.reload(); await page.getByRole('button', { name: /月光邮局/ }).first().click();
+  await page.getByRole('button', { name: '成片', exact: true }).click();
   await expect(page.getByLabel('成片预览', { exact: true })).toBeVisible();
   await page.locator('.event-log summary').click();
   await expect(page.locator('.event-log')).toContainText('成片已完成，可预览或下载');

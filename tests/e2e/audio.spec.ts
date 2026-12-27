@@ -5,7 +5,8 @@ import { inspectMedia } from '../../src/media/ffmpeg.js';
 
 test('layers character speech and ambience, restores unsaved mute and preserves the mix through playback and export', async ({ page }) => {
   await page.goto('/'); await page.getByLabel('你的故事 / 创作要求').fill(`声音规划-${Date.now()}`); await page.getByRole('button', { name: '开始规划分镜' }).click();
-  const shot = page.locator('.shot-card').first();
+  await page.getByRole('button', { name: '声音', exact: true }).click();
+  const shot = page.locator('.inspector-body > div > div:not([hidden])');
   await expect(shot.getByLabel('开启声音')).not.toBeChecked();
   await shot.getByLabel('开启声音').check();
   await expect(shot.getByLabel('旁白内容')).toBeVisible();
@@ -26,6 +27,7 @@ test('layers character speech and ambience, restores unsaved mute and preserves 
   await page.getByLabel('小狐狸 声音描述').fill('轻柔的普通话少年声');
   await page.getByRole('button', { name: '保存分镜', exact: true }).click();
   await page.reload(); await page.getByRole('button', { name: /月光邮局/ }).first().click();
+  await page.getByRole('button', { name: '声音', exact: true }).click();
   await expect(shot.getByLabel('台词 1 内容')).toHaveValue('哎？这封你还留着啊……');
   await expect(shot.getByLabel('旁白内容')).toHaveValue('那封信，他保存了四十年。');
   await expect(shot.getByLabel('环境声')).toHaveValue('窗外细雨'); await expect(shot.getByLabel('音效', { exact: true })).toHaveValue('沙沙，翻信声\n脚步嗒嗒');
@@ -43,9 +45,11 @@ test('layers character speech and ambience, restores unsaved mute and preserves 
   await shot.getByLabel('台词 1 内容').fill('嗯，哪舍得扔。'); await shot.getByLabel('台词 1 语气').fill('轻轻叹息，句尾放轻');
   await page.getByRole('button', { name: '保存分镜', exact: true }).click();
   await page.getByRole('button', { name: /^确认 V\d+$/ }).click(); await page.getByRole('button', { name: '生成测试成片' }).click();
+  await page.getByRole('button', { name: '成片', exact: true }).click();
   await expect(page.getByLabel('成片预览', { exact: true })).toBeVisible({ timeout: 60000 });
   const videoDownload = page.waitForEvent('download'); await page.getByRole('link', { name: '下载 MP4' }).click();
   expect((await inspectMedia((await (await videoDownload).path())!)).hasAudio).toBe(true);
+  await page.getByRole('button', { name: '资产库', exact: true }).click();
   const zipDownload = page.waitForEvent('download'); await page.getByRole('link', { name: '导出项目生产库 ZIP' }).click();
   const archive = unzipSync(await readFile((await (await zipDownload).path())!)); const manifest = JSON.parse(strFromU8(archive['manifest.json']));
   expect(manifest.entries.some((e: any) => e.kind === 'video' && e.prompt?.includes('窗外细雨') && e.prompt?.includes('翻信声') && e.prompt?.includes('嗯，哪舍得扔。') && e.prompt?.includes('声音分层'))).toBe(true);
@@ -55,7 +59,8 @@ test('layers character speech and ambience, restores unsaved mute and preserves 
 
 test('saving silence drops the temporary sound draft instead of restoring it into the next revision', async ({ page }) => {
   await page.goto('/'); await page.getByLabel('你的故事 / 创作要求').fill(`静音版本隔离-${Date.now()}`); await page.getByRole('button', { name: '开始规划分镜' }).click();
-  const shot = page.locator('.shot-card').first();
+  await page.getByRole('button', { name: '声音', exact: true }).click();
+  const shot = page.locator('.inspector-body > div > div:not([hidden])');
   await shot.getByLabel('开启声音').check(); await shot.getByLabel('环境声').fill('只属于未保存版本的雨声');
   await shot.getByLabel('开启声音').uncheck();
   const save = page.getByRole('button', { name: '保存分镜', exact: true }); await save.click(); await expect(save).toBeDisabled();
@@ -66,9 +71,11 @@ test('saving silence drops the temporary sound draft instead of restoring it int
 
 test('reloading the same saved revision discards the temporary muted draft', async ({ page }) => {
   await page.goto('/'); await page.getByLabel('你的故事 / 创作要求').fill(`声音重载隔离-${Date.now()}`); await page.getByRole('button', { name: '开始规划分镜' }).click();
-  const shot = page.locator('.shot-card').first();
+  await page.getByRole('button', { name: '声音', exact: true }).click();
+  const shot = page.locator('.inspector-body > div > div:not([hidden])');
   await shot.getByLabel('开启声音').check(); await shot.getByLabel('环境声').fill('应该被明确重载丢弃的声音');
   await shot.getByLabel('开启声音').uncheck();
+  page.once('dialog', dialog => dialog.accept());
   await page.locator('.project-list button.selected').click();
   await shot.getByLabel('开启声音').check(); await expect(shot.getByLabel('环境声')).toHaveValue('');
 });
@@ -76,7 +83,8 @@ test('reloading the same saved revision discards the temporary muted draft', asy
 test('background revision polling preserves an unsaved temporary muted draft', async ({ page, request }) => {
   const story = `声音轮询隔离-${Date.now()}`;
   await page.goto('/'); await page.getByLabel('你的故事 / 创作要求').fill(story); await page.getByRole('button', { name: '开始规划分镜' }).click();
-  const shot = page.locator('.shot-card').first();
+  await page.getByRole('button', { name: '声音', exact: true }).click();
+  const shot = page.locator('.inspector-body > div > div:not([hidden])');
   await shot.getByLabel('开启声音').check(); await shot.getByLabel('环境声').fill('本地还没保存的雨声'); await shot.getByLabel('开启声音').uncheck();
   const project = (await (await request.get('/api/projects')).json()).find((p: any) => p.story === story);
   const detail = await (await request.get(`/api/projects/${project.id}`)).json();
