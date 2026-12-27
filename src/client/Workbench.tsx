@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Storyboard } from '../domain/storyboard.js';
 import type { CharacterLibrary } from '../domain/characters.js';
+import { Reel, type ReelHandle } from './Reel.js';
 import { AudioEditor, VoiceProfiles } from './AudioEditor.js';
 import { CharacterReferences } from './CharacterReferences.js';
 import type { HistoryFocus } from './catalog.js';
@@ -10,6 +11,7 @@ export type Destination = 'work' | 'story' | 'roles' | 'generate' | 'assets' | '
 export type Target = { shotId: string; kind: 'frame' | 'video'; force: boolean };
 type Shot = Storyboard['shots'][number];
 interface Props {
+  visible: boolean;
   board: Storyboard;
   projectId: string;
   library?: CharacterLibrary;
@@ -41,6 +43,10 @@ export function Workbench(props: Props) {
   const index = Math.max(0, board.shots.findIndex(s => s.id === props.currentId));
   const shot = board.shots[index];
   const [tab, setTab] = useState('画面');
+  const [rehearsing, setRehearsing] = useState(false);
+  const reel = useRef<ReelHandle>(null);
+  const jump = (i: number) => { reel.current?.jump(i); select(board.shots[i].id); };
+  useEffect(() => { if (!props.visible) setRehearsing(false); }, [props.visible]);
   const [preview, setPreview] = useState<'image' | 'video'>();
   const selected = useRef<HTMLButtonElement>(null);
   const inspector = useRef<HTMLDivElement>(null);
@@ -55,10 +61,13 @@ export function Workbench(props: Props) {
   }, [shot.id, frame?.video?.id, frame?.entry?.id]);
   useEffect(() => { if (inspector.current) inspector.current.scrollTop = 0; }, [tab, shot.id]);
   return <section className="workbench" aria-label="分镜工作台">
-    <section className="monitor">
+    {rehearsing && props.visible ? <Reel ref={reel} board={board} characters={characters}
+      images={board.shots.map(s => { const item = media(props, s); return item.imageValid ? item.image : undefined; })}
+      select={select} exit={() => setRehearsing(false)}/> : <section className="monitor">
       <div className="monitor-head">
         <strong><b>{number(index)}</b> {shot.title}</strong>
         <div className="switches">
+          <button onClick={() => setRehearsing(true)}>全片预演</button>
           <button aria-pressed={!playingVideo} disabled={!image} onClick={() => setPreview('image')}>首帧</button>
           <button aria-pressed={playingVideo} disabled={!video} onClick={() => setPreview('video')}>视频</button>
         </div>
@@ -81,17 +90,17 @@ export function Workbench(props: Props) {
         </div>
       </div>
       {(frame?.blocked || frame?.error || frame?.videoError) && <p className="shot-issue">{frame.blocked || frame.videoError || frame.error}</p>}
-    </section>
+    </section>}
 
     <section className="sequence">
       <div className="sequence-head"><strong>镜头序列</strong>
         <span>{board.shots.length} 个镜头　/　{board.shots.reduce((n, s) => n + s.duration, 0)} 秒</span>
-        <button aria-label="上一镜" disabled={!index} onClick={() => select(board.shots[index - 1].id)}>‹</button>
-        <button aria-label="下一镜" disabled={index === board.shots.length - 1} onClick={() => select(board.shots[index + 1].id)}>›</button>
+        <button aria-label="上一镜" disabled={!index} onClick={() => jump(index - 1)}>‹</button>
+        <button aria-label="下一镜" disabled={index === board.shots.length - 1} onClick={() => jump(index + 1)}>›</button>
       </div>
       <nav className="strip" aria-label="镜头序列">{board.shots.map((s, i) => {
         const item = media(props, s);
-        return <button key={s.id} ref={i === index ? selected : null} aria-current={index === i} onClick={() => select(s.id)}
+        return <button key={s.id} ref={i === index ? selected : null} aria-current={index === i} onClick={() => jump(i)}
           aria-label={`切换到镜头 ${i + 1}，${s.title}，${s.duration} 秒，${item.status}`}>
           <span className="thumb">{item.image ? <img loading="lazy" src={item.image} alt=""/> : <em>{number(i)}</em>}
             <b>{number(i)}</b><small>{s.duration}s</small></span>
@@ -101,7 +110,7 @@ export function Workbench(props: Props) {
       })}</nav>
     </section>
 
-    <article className="shot-card inspector">
+    <article className="shot-card inspector" onFocusCapture={() => reel.current?.pause()}>
       <div className="inspector-head"><strong>镜头 {number(index)}</strong>
         <div className="switches">{['画面', '声音', '提示词'].map(name =>
           <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>{name}</button>)}</div>

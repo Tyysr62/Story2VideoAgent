@@ -1,0 +1,32 @@
+.reel { color: #f5f6ee; background: #152c30; border-color: #183338; }
+.reel .monitor-head { padding: 11px 15px; }
+.reel .monitor-head b { color: #ffe1ac; background: #354849; }
+.reel .switches { background: #243e42; }
+.reel .switches button { color: #deebe9; padding: 7px 10px; }
+.reel .switches button[aria-pressed=true] { color: #213c37; background: #f7f5ed; }
+.reel .screen { background: #0b1b1e; max-height: max(260px,calc(100dvh - 510px)); }
+.reel-caption { position: absolute; bottom: 6%; padding: .38em .9em; background: #000b; color: #fff; border-radius: 6px; font-weight: 500; font-size: clamp(14px,1.25vw,22px); text-align: center; line-height: 1.65; max-width: 89%; max-height: 42%; overflow: auto; overflow-wrap: anywhere; }
+.reel-deck { padding: 6px 18px 12px; }
+.reel-deck > small { display: block; font-size: 11px; color: #afc7c2; margin-top: 8px; }
+.reel-ruler { position: relative; display: flex; align-items: center; height: 26px; }
+.reel-ticks { display: flex; gap: 3px; width: 100%; }
+.reel-ticks span { height: 5px; border-radius: 2px; background: #506669; }
+.reel-ticks .here { background: #f3bf70; }
+.reel-ruler input { position: absolute; width: 100%; height: 24px; border: 0; margin: 0; background: transparent; padding: 0; cursor: pointer; appearance: none; accent-color: #ffce83; }
+.reel-ruler input::-webkit-slider-thumb { appearance: none; width: 13px; height: 13px; border-radius: 50%; background: #ffe1ae; box-shadow: 0 0 0 2px #16292b80; }
+.reel-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.reel-controls button,.reel-controls select { color: #f1f4ed; padding: 7px 9px; font-size: 12px; background: #243f42; border: 0; border-radius: 6px; cursor: pointer; }
+.reel-controls button:hover:enabled,.reel .switches button:hover:enabled { background: #416268; color: white; }
+.reel-controls button[aria-pressed=true] { color: #f5cd8b; }
+.reel-controls .transport { width: 35px; height: 35px; background: #efbd73; color: #183639; border-radius: 50%; }
+.timecode { color: #e2efeb; font: 12px monospace; margin: 0 auto 0 5px; }
+.reel.expanded,.reel:fullscreen { position: fixed; inset: 0; z-index: 20; width: 100%; height: 100dvh; border: 0; border-radius: 0; }
+.reel.expanded .screen,.reel:fullscreen .screen { min-height: 0; max-height: none; aspect-ratio: auto; }
+.reel.expanded .reel-caption { font-size: clamp(16px,2vw,34px); }
+@media (max-width:760px) {
+  .reel .monitor-head,.reel-deck { padding: 8px 10px; }
+  .reel-controls { gap: 4px; }
+  .reel-controls button,.reel-controls select { padding: 7px 6px; font-size: 11px; }
+  .reel .switches button { padding: 6px; }
+  .timecode { font-size: 11px; margin-left: 0; }
+}

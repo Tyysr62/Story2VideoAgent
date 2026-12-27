@@ -161,7 +161,7 @@ export function App() {
             {draft && v2 && library && <button disabled={locked} onClick={() => edit(b => { for (const shot of b.shots) { shot.characterRefs = (shot.characterRefs ?? []).map(ref => { const c = library.characters.find(c => c.id === ref.characterId); const look = c?.looks.find(l => l.id === ref.lookId); return look ? { ...ref, lookVersionId: look.selectedVersionId } : ref; }); shot.characterIds = [...new Set(shot.characterRefs.map(r => r.characterId))]; } })}>更新镜头引用到当前造型版本</button>}
           </div>
           {draft && <div hidden={page !== 'work'}>
-            <Workbench key={project.id} projectId={project.id} board={draft} library={v2 ? library : undefined}
+            <Workbench visible={page === 'work'} key={project.id} projectId={project.id} board={draft} library={v2 ? library : undefined}
               view={frames} currentId={shotId} select={setShotId} edit={edit} session={draftSession}
               dirty={dirty || roleDraft || !!stale} locked={locked} legacyAsset={asset}
               history={focus => { navigate('assets'); setHistoryFocus(focus); }}
