@@ -4,7 +4,7 @@
 
 ## 安装和配置
 
-1. 运行 `Story2VideoAgent-0.1.0-win-x64-Setup.exe`，按当前用户安装，不要求管理员权限。
+1. 运行 `Story2VideoAgent-0.3.1-win-x64-Setup.exe`，按当前用户安装，不要求管理员权限。
 2. 从开始菜单启动 Story2VideoAgent。首次启动创建配置文件并在记事本打开，填写配置、保存，然后再次启动。
 3. 程序选择可用本地端口并打开默认浏览器。重复启动会打开已有实例；关闭网页不会停止后台。
 
@@ -36,7 +36,7 @@
 npm install
 $env:ISCC_PATH = 'C:/path/to/InnoSetup/ISCC.exe'
 npm run verify
-npm run package:win
+npm run package:win -- --version 0.3.1
 npm run test:package:win
 ```
 

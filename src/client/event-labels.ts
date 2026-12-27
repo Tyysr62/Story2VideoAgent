@@ -43,6 +43,7 @@ export function describeEvent(event: Pick<ProjectEvent, 'type' | 'data'>, contex
     case 'keyframe.failed': return data.unknown === true ? `首帧提交状态待核实${subject}，请先核实云端任务` : `首帧生成失败${subject}，请查看生产记录`;
     case 'keyframe.selected': return `已切换首帧候选版本${subject}，请重新确认整组首帧`;
     case 'keyframes.approved': return '整组首帧已确认，可以提交视频生成';
+    case 'video.selected': return `已切换视频版本${subject}，可重新合成成片`;
     case 'video.started': return data.resuming === true ? `继续查询已有云端视频任务${subject}` : `开始生成首帧驱动视频${subject}`;
     case 'video.succeeded': return `首帧视频已生成${subject}`;
     case 'video.failed': return data.unknown === true ? `视频提交状态待核实${subject}，已阻止自动重提` : `视频生成或下载未完成${subject}，请查看生产记录`;

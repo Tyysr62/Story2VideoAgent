@@ -6,6 +6,7 @@ import { Characters } from './Characters.js';
 import { Workbench, type Destination, type Target } from './Workbench.js';
 import { api } from './api.js';
 import { describeEvent } from './event-labels.js';
+import type { HistoryFocus } from './catalog.js';
 import { ProductionLibrary } from './ProductionLibrary.js';
 import { Keyframes, type M2View } from './Keyframes.js';
 
@@ -26,6 +27,7 @@ export function App() {
   const [newV2, setNewV2] = useState<boolean | null>(null);
   const [roleBusy, setRoleBusy] = useState(false); const [roleDraft, setRoleDraft] = useState(false); const selectedProject = useRef<string | null>(null);
   const [projectSession, setProjectSession] = useState(0);
+  const [historyFocus, setHistoryFocus] = useState<HistoryFocus>();
   const [page, setPage] = useState<Destination>('work');
   const [shotId, setShotId] = useState<string>();
   const [target, setTarget] = useState<Target>();
@@ -33,6 +35,7 @@ export function App() {
   const [draftRevision, setDraftRevision] = useState<number>();
   function navigate(destination: Destination, scope?: Target) {
     document.querySelectorAll('main video').forEach(el => (el as HTMLVideoElement).pause());
+    setHistoryFocus(undefined);
     setPage(destination);
     setTarget(scope);
     window.scrollTo(0, 0);
@@ -161,6 +164,7 @@ export function App() {
             <Workbench key={project.id} projectId={project.id} board={draft} library={v2 ? library : undefined}
               view={frames} currentId={shotId} select={setShotId} edit={edit} session={draftSession}
               dirty={dirty || roleDraft || !!stale} locked={locked} legacyAsset={asset}
+              history={focus => { navigate('assets'); setHistoryFocus(focus); }}
               generate={m2 ? scope => navigate('generate', scope) : undefined}/>
             {!v2 && <section className="approval-bar panel">
               <div><strong>{dirty ? '保存修改后，重新确认当前版本' : project.approvedRevision === project.revision ? `已确认 V${project.revision}` : '分镜准备好了？'}</strong>
@@ -176,9 +180,19 @@ export function App() {
           <div hidden={page !== 'generate'}>
             {m2 && <Keyframes key={`frames-${project.id}-${projectSession}`} projectId={project.id} revision={project.revision} onView={setView} target={target} clearTarget={() => setTarget(undefined)} refreshKey={JSON.stringify([project.revision, project.status, library?.revision, detail?.events.at(-1)?.id])} disabled={locked} dirty={dirty || roleDraft || !!stale} rolesApproved={Boolean(library?.approval)} onBusyChange={setRoleBusy} onChanged={() => load(project.id)}/>}
           </div>
-          <div hidden={page !== 'assets'}>
-            {project && <ProductionLibrary key={project.id} projectId={project.id} refreshKey={JSON.stringify([project.revision, project.status, library?.revision, detail?.events.at(-1)?.id])}/>}
-          </div>
+          {page === 'assets' && <ProductionLibrary key={project.id} project={project} library={v2 ? library : undefined}
+            refreshKey={JSON.stringify([project.revision, project.status, library?.revision, detail?.events.at(-1)?.id])}
+            currentShot={shotId} focus={historyFocus} view={frames} locked={locked || dirty || roleDraft || !!stale}
+            onBusyChange={setRoleBusy} onChanged={() => load(project.id)}
+            onShot={id => { setShotId(id); navigate('work'); }} onRole={() => navigate('roles')}
+            onReference={ref => {
+              edit(board => {
+                const shot = board.shots.find(s => s.id === shotId) ?? board.shots[0];
+                shot.characterRefs = [...(shot.characterRefs ?? []).filter(r => r.characterId !== ref.characterId || r.lookId !== ref.lookId), ref];
+                shot.characterIds = [...new Set(shot.characterRefs.map(r => r.characterId))];
+              });
+              navigate('work');
+            }}/>}
           {!!detail?.events.length && <details className="event-log"><summary>执行记录 · {detail.events.length}</summary>{detail.events.slice(-20).reverse().map(e => <div key={e.id}><time dateTime={e.createdAt}>{new Date(e.createdAt).toLocaleTimeString('zh-CN', { hour12: false })}</time><span>{describeEvent(e, { jobs: detail.jobs, portraitJobs: detail.portraitJobs, characterLibrary: library, storyboard: project.storyboard })}</span></div>)}</details>}
         </>}
         <footer><span>STORY AGENT / {v2 ? 'V2 · M3' : 'V1'}</span><span>{config?.simulated ? 'OFFLINE FIXTURES' : `${config?.videoModel || '…'} · ${config?.resolution || '…'}`}</span></footer>

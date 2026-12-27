@@ -3,6 +3,7 @@ import type { Storyboard } from '../domain/storyboard.js';
 import type { CharacterLibrary } from '../domain/characters.js';
 import { AudioEditor, VoiceProfiles } from './AudioEditor.js';
 import { CharacterReferences } from './CharacterReferences.js';
+import type { HistoryFocus } from './catalog.js';
 import type { M2View } from './Keyframes.js';
 
 export type Destination = 'work' | 'story' | 'roles' | 'generate' | 'assets' | 'film';
@@ -20,6 +21,7 @@ interface Props {
   select(id: string): void;
   edit(fn: (b: Storyboard) => void): void;
   legacyAsset(id: string, kind: string): { url: string } | undefined;
+  history(focus: HistoryFocus): void;
   generate?(target: Target): void;
 }
 
@@ -70,10 +72,13 @@ export function Workbench(props: Props) {
       </div>
       <div className="monitor-foot">
         <span>{props.dirty ? '草稿未保存' : status}　·　{shot.duration} 秒</span>
-        {props.generate && <div className="actions">
+        <div className="actions">
+          {(image || video) && <button onClick={() => props.history({ shotId: shot.id, kind: playingVideo ? 'video' : frame ? 'keyframe' : 'image' })}>历史版本</button>}
+          {props.generate && <>
           <button disabled={disabled} onClick={() => props.generate!({ shotId: shot.id, kind: 'frame', force: imageValid })}>{imageValid ? '重做本镜首帧' : '生成本镜首帧'}</button>
           <button disabled={disabled || !props.view?.approved} onClick={() => props.generate!({ shotId: shot.id, kind: 'video', force: videoValid })}>{videoValid ? '重做本镜视频' : '生成本镜视频'}</button>
-        </div>}
+          </>}
+        </div>
       </div>
       {(frame?.blocked || frame?.error || frame?.videoError) && <p className="shot-issue">{frame.blocked || frame.videoError || frame.error}</p>}
     </section>

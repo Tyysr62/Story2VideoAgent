@@ -58,11 +58,14 @@ export class M2Service {
       const current = Boolean(!blocked && entry?.status === 'succeeded' && entry.inputHash === inputHash && entry.file);
       const candidates = entries.filter(e => e.kind === 'keyframe' && e.shotId === shot.id && e.status === 'succeeded').map(e => ({ id: e.id, label: e.label, current: e.inputHash === inputHash }));
       const video = state.videos[shot.id] ? this.repo.production.get(id, state.videos[shot.id]) : undefined;
-      const videoCurrent = Boolean(current && entry && video?.status === 'succeeded' && video.file && video.inputHash === this.videoInput(id, shot.id, entry).hash);
+      const videoHash = current && entry ? this.videoInput(id, shot.id, entry).hash : undefined;
+      const videoCurrent = Boolean(videoHash && video?.status === 'succeeded' && video.file && video.inputHash === videoHash);
+      const videoCandidates = entries.filter(e => e.kind === 'video' && e.shotId === shot.id && e.status === 'succeeded' && e.file)
+        .map(e => ({ id: e.id, current: !!videoHash && e.inputHash === videoHash }));
       const latest = [...entries].reverse().find(e => e.kind === 'keyframe' && e.shotId === shot.id);
       const latestVideo = [...entries].reverse().find(e => e.kind === 'video' && e.shotId === shot.id);
-      const videoResumable = Boolean(current && entry && entries.some(e => e.kind === 'video' && e.inputHash === this.videoInput(id, shot.id, entry).hash && e.providerTaskId && !e.providerTerminal && e.status !== 'succeeded'));
-      return { shotId: shot.id, title: shot.title, inputHash, current, blocked, entry: entry ? publicEntry(entry) : undefined, candidates, videoCurrent, videoResumable, video: video ? publicEntry(video) : undefined, error: latest && ['failed', 'unknown'].includes(latest.status) ? latest.error : undefined, videoError: latestVideo && ['failed', 'unknown'].includes(latestVideo.status) ? latestVideo.error : undefined };
+      const videoResumable = Boolean(current && entry && entries.some(e => e.kind === 'video' && e.inputHash === videoHash && e.providerTaskId && !e.providerTerminal && e.status !== 'succeeded'));
+      return { shotId: shot.id, title: shot.title, inputHash, current, blocked, entry: entry ? publicEntry(entry) : undefined, candidates, videoCandidates, videoCurrent, videoResumable, video: video ? publicEntry(video) : undefined, error: latest && ['failed', 'unknown'].includes(latest.status) ? latest.error : undefined, videoError: latestVideo && ['failed', 'unknown'].includes(latestVideo.status) ? latestVideo.error : undefined };
     });
     const manifestHash = fingerprint({ shots: shots.map(s => ({ id: s.shotId, inputHash: s.inputHash, selected: s.entry?.id, sha256: s.entry?.file?.sha256 })), board: p.storyboard, characters: this.repo.characters.snapshot(id).approval?.manifestHash, videoConfig: this.config('video') });
     const complete = shots.every(s => s.current) && Boolean(this.repo.characters.snapshot(id).approval);
@@ -112,6 +115,65 @@ export class M2Service {
     if (entry.kind !== 'keyframe' || entry.shotId !== shotId || entry.status !== 'succeeded' || entry.inputHash !== this.compile(id, shotId).hash) throw new AppError(409, '首帧版本与当前镜头不匹配或已过期');
     const state = this.repo.m2.get(id); state.keyframes[shotId] = entryId; delete state.approval; delete state.finalId; this.repo.m2.save(id, state); this.repo.updateProject(id, { finalArtifactId: null, status: 'awaiting_approval' }); this.repo.event(id, 'keyframe.selected', { entryId, shotId }); return this.view(id);
   }
+  async selectVideo(id: string, input: { revision: number; shotId: string; entryId: string; selectedId: string | null; manifestHash: string }) {
+    const { revision, shotId, entryId, selectedId, manifestHash } = input;
+    const verify = () => {
+      this.ready(id, revision);
+      const view = this.view(id);
+      if (!view.approved || view.manifestHash !== manifestHash) throw new AppError(409, '首帧清单已变化，请重新确认');
+      const shot = view.shots.find(s => s.shotId === shotId);
+      if (!shot?.videoCandidates.some(c => c.id === entryId && c.current)) throw new AppError(409, '视频版本与当前镜头不匹配或已过期');
+      if ((shot.video?.id ?? null) !== selectedId) throw new AppError(409, '当前视频已变化，请刷新后再选择');
+    };
+    verify();
+    await this.files.file(id, entryId);
+    // A different browser may change the selection while the file is being verified.
+    verify();
+    if (entryId === selectedId) return this.view(id);
+    const state = this.repo.m2.get(id);
+    state.videos[shotId] = entryId;
+    delete state.finalId;
+    this.repo.m2.save(id, state);
+    this.repo.updateProject(id, { finalArtifactId: null, status: 'awaiting_approval' });
+    this.repo.event(id, 'video.selected', { entryId, shotId });
+    return this.view(id);
+  }
+
+  async compose(id: string, revision: number, manifestHash: string) {
+    this.ready(id, revision);
+    const view = this.view(id);
+    if (!view.approved || view.manifestHash !== manifestHash) throw new AppError(409, '请先确认当前整组首帧');
+    if (!view.shots.every(s => s.videoCurrent)) throw new AppError(409, '请先补齐当前版本的全部视频');
+    this.repo.updateProject(id, { status: 'generating', error: null });
+    const work = this.composeSelected(id, manifestHash);
+    this.active.add(work);
+    try { await work; }
+    finally {
+      this.active.delete(work);
+      if (this.repo.getProject(id).status === 'generating') this.repo.updateProject(id, { status: 'awaiting_approval' });
+    }
+    return this.view(id);
+  }
+
+  private async composeSelected(id: string, manifestHash: string) {
+    const p = this.project(id);
+    const state = this.repo.m2.get(id); const clips = p.storyboard!.shots.map(s => this.repo.production.get(id, state.videos[s.id])); const inputs: string[] = [];
+    for (const clip of clips) inputs.push((await this.files.file(id, clip.id)).path);
+    const options = { mute: p.storyboard!.shots.map(s => !s.audio || s.audio.mode === 'silent') };
+    const hash = fingerprint({ clips: clips.map(c => [c.id, c.file!.sha256]), config: this.config('compose'), composer: COMPOSE_PARAMETERS, options });
+    let final = this.repo.production.list(id).find(e => e.kind === 'compose' && e.inputHash === hash && e.status === 'succeeded');
+    if (final) await this.files.file(id, final.id);
+    else {
+      final = this.repo.production.create({ projectId: id, kind: 'compose', label: '首帧视频合成成片', status: 'running', inputHash: hash, dependencies: clips.map(c => c.id), model: 'ffmpeg', parameters: { ...COMPOSE_PARAMETERS, ...options }, revision: p.revision, simulated: this.media.simulated });
+      const path = join(this.root, 'production', id, `${final.id}.mp4`);
+      this.repo.production.recordOutput(id, final.id, relative(this.root, path));
+      try { await this.composer.compose(inputs, path, options); final = this.repo.production.update(id, final.id, { status: 'succeeded', file: await this.outputFile(path, 'video/mp4') }); }
+      catch { this.repo.production.update(id, final.id, { status: 'failed', error: '本地视频拼接失败，已保留全部镜头素材' }); await this.files.recoverOutputs(id); throw new AppError(502, '本地视频拼接失败'); }
+    }
+    if (this.view(id).manifestHash !== manifestHash || !this.view(id).approved) throw new AppError(409, '首帧清单已变化，停止发布成片');
+    this.repo.saveArtifact({ id: final.id, projectId: id, revision: p.revision, shotId: null, kind: 'compose', ...final.file!, simulated: this.media.simulated, createdAt: final.createdAt }); state.finalId = final.id; this.repo.m2.save(id, state); this.repo.updateProject(id, { status: 'ready', finalArtifactId: final.id }); this.repo.event(id, 'project.ready', { revision: p.revision, artifactId: final.id });
+  }
+
   async approve(id: string, revision: number, manifestHash: string) {
     this.ready(id, revision); const view = this.view(id); if (!view.complete || view.manifestHash !== manifestHash) throw new AppError(409, '首帧清单缺失或已过期，请重新检查全部首帧');
     for (const shot of view.shots) await this.files.file(id, shot.entry!.id);
@@ -170,21 +232,7 @@ export class M2Service {
           }
         });
         if (succeeded && this.view(id).shots.every(s => s.videoCurrent)) {
-          const state = this.repo.m2.get(id); const clips = p.storyboard!.shots.map(s => this.repo.production.get(id, state.videos[s.id])); const inputs: string[] = [];
-          for (const clip of clips) inputs.push((await this.files.file(id, clip.id)).path);
-          const options = { mute: p.storyboard!.shots.map(s => !s.audio || s.audio.mode === 'silent') };
-          const hash = fingerprint({ clips: clips.map(c => [c.id, c.file!.sha256]), config: this.config('compose'), composer: COMPOSE_PARAMETERS, options });
-          let final = this.repo.production.list(id).find(e => e.kind === 'compose' && e.inputHash === hash && e.status === 'succeeded');
-          if (final) await this.files.file(id, final.id);
-          else {
-            final = this.repo.production.create({ projectId: id, kind: 'compose', label: '首帧视频合成成片', status: 'running', inputHash: hash, dependencies: clips.map(c => c.id), model: 'ffmpeg', parameters: { ...COMPOSE_PARAMETERS, ...options }, revision: p.revision, simulated: this.media.simulated });
-            const path = join(this.root, 'production', id, `${final.id}.mp4`);
-            this.repo.production.recordOutput(id, final.id, relative(this.root, path));
-            try { await this.composer.compose(inputs, path, options); final = this.repo.production.update(id, final.id, { status: 'succeeded', file: await this.outputFile(path, 'video/mp4') }); }
-            catch { this.repo.production.update(id, final.id, { status: 'failed', error: '本地视频拼接失败，已保留全部镜头素材' }); await this.files.recoverOutputs(id); throw new AppError(502, '本地视频拼接失败'); }
-          }
-          if (this.view(id).manifestHash !== manifestHash || !this.view(id).approved) throw new AppError(409, '首帧清单已变化，停止发布成片');
-          this.repo.saveArtifact({ id: final.id, projectId: id, revision: p.revision, shotId: null, kind: 'compose', ...final.file!, simulated: this.media.simulated, createdAt: final.createdAt }); state.finalId = final.id; this.repo.m2.save(id, state); this.repo.updateProject(id, { status: 'ready', finalArtifactId: final.id }); this.repo.event(id, 'project.ready', { revision: p.revision, artifactId: final.id });
+          await this.composeSelected(id, manifestHash);
         }
       } finally { if (this.repo.getProject(id).status === 'generating') this.repo.updateProject(id, { status: 'awaiting_approval' }); }
     })();
